@@ -223,6 +223,15 @@ holds.  It is nil if the key sends nothing there, or a list of the message."
                                   (spolvero-page-anywhere page)))))
     (and action (list (nth 3 action)))))
 
+(defun spolvero-page-holds (page id)
+  "The actions that hold on the line of PAGE whose id is ID, each key once.
+ID is a string, or nil for a line the point cannot rest on.  They are those of
+the line, and then those of anywhere whose key the line does not have: what
+`spolvero-page-sends' looks at, for whoever shows the keys to a person."
+  (seq-uniq (append (and id (nth 4 (spolvero-page-line page id)))
+                    (spolvero-page-anywhere page))
+            (lambda (one other) (equal (nth 1 one) (nth 1 other)))))
+
 ;;;; Where the point rests
 
 (defun spolvero-page-rest (old new id)

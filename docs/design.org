@@ -29,7 +29,7 @@ chiunque le tocca. Qui sono tre funzioni della pagina.
    una riga /sia/ lo sa chi scrive la pagina, e lo dice con l'id: lo
    stesso id, la stessa riga.
 
-Un file solo tocca Emacs, il /guscio/ (=spolvero-shell=). Gli altri tre
+Un file solo tocca Emacs, il /guscio/ (=spolvero-shell=). Gli altri
 sono funzioni su valori. E il testo di un buffer cambia in un posto solo,
 che è di Sinopia: =sinopia-edit-apply=.
 
@@ -58,9 +58,10 @@ Bottega resta dove le leggi sono teoremi. Qui sono test, come in Sinopia.
 
 * I pezzi
 
-Quattro file in =lisp/=, e la porta =spolvero.el=. =spolvero-lines=
-dipende da Sinopia; =spolvero-page= da lui; =spolvero-app= dalla pagina;
-=spolvero-shell= da tutti. I primi tre sono funzioni su valori.
+Cinque file in =lisp/=, e la porta =spolvero.el=. =spolvero-lines=
+dipende da Sinopia; =spolvero-page= da lui; =spolvero-layout= e
+=spolvero-app= dalla pagina; =spolvero-shell= da tutti. I primi quattro
+sono funzioni su valori.
 
 ** =spolvero-lines=: dalle righe che ci sono a quelle che ci devono essere
 
@@ -132,6 +133,7 @@ spolvero-page-line    : Page × id → Line | nil
 spolvero-page-text    : Page → String
 spolvero-page-edit    : Page × Page × [paint] × [start] → Edit
 spolvero-page-sends   : Page × (id | nil) × tasto → Maybe messaggio
+spolvero-page-holds   : Page × (id | nil) → List Action   ; i tasti che valgono lì, una volta l'uno
 spolvero-page-rest    : Page × Page × id → Maybe id
 #+end_example
 
@@ -164,18 +166,80 @@ Leggi:
 - fedeltà dell'edit fra due pagine, col testo e come lo si dipinge
 - un tasto di una riga manda il messaggio della prima azione della riga
   con quel tasto; dove la riga non dice niente, ciò che manda ovunque
+- i tasti che valgono su una riga ci sono una volta l'uno, e sono quelli
+  che mandano qualcosa
 - il punto resta su una riga che c'è; sta su una riga della pagina nuova,
   e su nessuna solo se non ce n'è; se la sua è andata via è sulla più
   vicina rimasta, dopo e poi prima
 
+** =spolvero-layout=: i componenti
+
+#+begin_example
+Item   = (item id (List Span) (List Action))     ; una riga di celle su cui il punto può stare
+Entry  = (entry Item (List Item))                ; una voce, e i suoi dettagli
+Block  = (heading Span) | (note Span)
+       | (table nomi (List Entry) (Maybe id))    ; le colonne, le voci, quale è aperta
+       | (section Item aperta (List Block))      ; una riga, e ciò che c'è sotto se è aperta
+Layout = (layout (List Block) (List Action))
+
+spolvero-plain         : testo → Span            ; senza un tono suo
+spolvero-item, -entry, -layout                   : i costruttori, e le schede
+spolvero-block-heading, -note, -table, -section  : i costruttori dei blocchi
+spolvero-layout-cards                            : le quattro schede
+
+spolvero-layout-page    : Layout → Page
+spolvero-layout-toggle  : id × Maybe id → Maybe id      ; la voce aperta di una tabella
+spolvero-layout-toggled : id × List id → List id        ; le sezioni aperte
+spolvero-layout-gap, -indent : gli spazi fra due colonne, e davanti ai dettagli
+#+end_example
+
+Una pagina è righe già composte: dentro c'è ogni spazio. Chi scrivesse
+pagine conterebbe gli spazi a mano, e li riconterebbe quando dal mondo
+arriva un nome più lungo. Con i componenti un'applicazione dice che cosa
+c'è sulla sua pagina, e non dove. Ci sono tre piani, e lei sta al primo:
+i /componenti/, che scrive; la /geometria/, qui, una volta; la /pittura/,
+nel guscio, una volta.
+
+Un componente è un valore, e una funzione dai dati a un pezzo di layout:
+non ha uno stato suo. Quale voce è aperta, e quali sezioni, lo ricorda
+l'applicazione, nel suo modello.
+
+La geometria: una colonna è larga quanto la sua cella più larga, i nomi
+delle colonne compresi; ogni cella tranne l'ultima è riempita fino alla
+sua colonna, più due spazi; l'ultima finisce dove finisce. I dettagli
+della voce aperta sono sotto di lei, rientrati, in colonne loro. Una
+cella è larga quanto Emacs la mostra (=string-width=), non quanto è lunga
+la sua stringa.
+
+Le parole, la forma e la geometria sono quelle di Scalpello
+(=affresco/layout.bot=), e i suoi due esempi sono nei test come sono là.
+La sezione è di qui: una riga su cui il punto può stare e, sotto, se è
+aperta, altri componenti. Può stare in un'altra sezione.
+
+Leggi:
+
+- le schede di Sinopia per le quattro
+- un layout ha una riga per ogni cosa che si vede, con il suo id e i
+  suoi tasti, e nessun'altra
+- una sezione chiusa è la sua riga; aperta, la sua riga e poi ciò che
+  contiene
+- i nomi e le righe di una tabella sono in colonne, ciascuna larga quanto
+  la sua cella più larga; nessuna cella è tagliata, e ognuna tiene il suo
+  tono
+- i dettagli della voce aperta sono sotto di lei, rientrati, in colonne
+  loro; le altre righe sono come con niente aperto
+- chiedere due volte una voce lascia ciò che era aperto, chiederne
+  un'altra apre quella; chiedere una sezione la apre o la chiude, e
+  lascia le altre
+
 ** =spolvero-app=: l'applicazione
 
 #+begin_example
-Order = (perform comando) | (say testo)
+Order = (perform comando) | (say testo) | (rest id)
 Step  = (step modello (List Order))
 App   = init : Step, update : messaggio × modello → Step, view : modello → Page
 
-spolvero-order-perform, spolvero-order-say  : i costruttori degli ordini
+spolvero-order-perform, -say, -rest         : i costruttori degli ordini
 spolvero-step        : modello × Order… → Step
 spolvero-step-model  : Step → modello            ; chi non è un passo è rifiutato
 spolvero-step-orders : Step → List Order
@@ -189,9 +253,14 @@ spolvero-command-plan : comando × (messaggio → …) → piano di Sinopia
 #+end_example
 
 Un /passo/ è il modello e ciò che resta da fare, gli /ordini/. Un ordine è
-una parola per chi guarda, o un /comando/ da eseguire. Un comando sono
-passi di Sinopia (=sinopia-steps=) il cui valore è un messaggio: un piano
-che finisce con un messaggio.
+una parola per chi guarda, una riga su cui il punto deve restare, o un
+/comando/ da eseguire. Un comando sono passi di Sinopia (=sinopia-steps=)
+il cui valore è un messaggio: un piano che finisce con un messaggio.
+
+Dove resta il punto lo dice la pagina, per gli id. =(rest id)= è per
+quando l'applicazione lo sa meglio: chi chiude una sezione da dentro
+guardava quella sezione, e la pagina direbbe la riga dopo. È la seconda
+voce che il dominio ha sul punto, dopo gli id, e non ce n'è una terza.
 
 =spolvero-app-run= dice che cosa un'applicazione fa di una fila di
 messaggi, senza buffer e senza mondo: il modello che resta, e gli ordini
@@ -232,6 +301,7 @@ spolvero-shell-model : buffer → modello
 spolvero-shell-page  : buffer → Page              ; ciò che si vede, come valore
 spolvero-shell-id-at : posizione × [buffer] → id | nil
 spolvero-shell-paint : Line × toni × ruoli → stringa
+spolvero-shell-hints : Page × (id | nil) → stringa   ; i tasti che valgono lì, per una persona
 spolvero-shell-tone-faces, -role-faces : la faccia di ogni tono e di ogni ruolo
 #+end_example
 
@@ -243,9 +313,14 @@ descritta una volta, e scritta.
 
 Scrivere è: l'edit dalla pagina che c'è a quella nuova, applicato; poi
 ogni punto, quello del buffer e quello di ogni finestra che lo mostra,
-messo dove la pagina dice che resta, se non c'è già. Se il testo non è
-quello che il guscio ha lasciato (qualcun altro ci ha scritto, o le facce
-sono cambiate), è riscritto intero.
+messo dove la pagina dice che resta, se non c'è già. Se un ordine ha
+detto una riga, il punto del buffer va lì, e quello della finestra in cui
+si è; le altre finestre tengono il loro. Se il testo non è quello che il
+guscio ha lasciato (qualcun altro ci ha scritto, o le facce sono
+cambiate), è riscritto intero.
+
+In cima alla finestra ci sono i tasti che valgono dov'è il punto, con i
+loro nomi.
 
 I tasti sono di Emacs. Ogni riga porta una keymap con i suoi tasti, tutti
 legati a =spolvero-shell-press=; quelli che valgono ovunque sono nella
@@ -276,7 +351,8 @@ Leggi (dell'effetto: aprono un buffer):
   eseguito davvero, e fermato quando il buffer muore; un messaggio che
   arriva dentro un passo aspetta; una domanda a una persona; un messaggio
   che fallisce e quelli dietro di lui; una =view= che fallisce; un ordine
-  che fallisce
+  che fallisce; una pagina di stato, con le sezioni, dove il punto resta
+  sul posto e va dove un ordine dice
 
 * Limiti
 
@@ -295,8 +371,13 @@ Leggi (dell'effetto: aprono un buffer):
 - Due righe uguali sono la stessa riga, ovunque stiano: quale delle due è
   tenuta lo dice l'ordine. Con un guscio che scrive l'id sulla riga, le
   righe con un id sono tutte diverse.
-- La pagina è piatta: non ha sezioni. La «riga sopra» è la più vicina
-  prima, non un genitore.
+- La pagina è piatta: le sezioni sono dei componenti, e composte non ci
+  sono più. Per il punto la «riga sopra» è la più vicina prima, non un
+  genitore: dove serve il genitore lo dice l'applicazione, con =(rest id)=.
+- I componenti sono quattro. Non c'è una colonna allineata a destra, né
+  una cella che va a capo.
+- Una tabella fa le sue colonne da sola: due tabelle, o due sezioni, non
+  si allineano fra loro.
 - Di un messaggio non si chiede niente. Due azioni sono la stessa se sono
   =equal=: un messaggio con una funzione dentro non si confronta bene.
 - Chi esce da una pagina con =spolvero-page-lines= la fa controllare
@@ -327,7 +408,4 @@ Nell'ordine in cui serve.
 2. Guardare e premere senza tastiera: ciò che si vede come dato, un tasto
    su una riga, una risposta. È ciò che Scalpello dà a un agente.
 3. Un'applicazione che finisce con un valore, aperta da un piano.
-4. I componenti: una tabella con le sue colonne, le sezioni che si
-   aprono e si chiudono; i tasti che valgono, in cima alla finestra.
-5. Due applicazioni per provarlo: una pagina di stato, per il punto; un
-   Pong, per il tempo.
+4. Un Pong, per il tempo. La pagina di stato, per il punto, è nei test.

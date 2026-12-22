@@ -74,6 +74,9 @@ An application says what a piece of text means; this says how that looks."
 (defvar-local spolvero-shell--taking nil "Non-nil while what waits is being taken in.")
 (defvar-local spolvero-shell--works nil "The buffers of the plans of this buffer that run.")
 (defvar-local spolvero-shell--said nil "What a plan of this buffer said last: its question.")
+(defvar-local spolvero-shell--resting nil
+  "The id of the line an order said the point is to rest on.
+It is kept until the page is written.")
 
 ;;;; Painting: a line as it is written
 
@@ -180,7 +183,16 @@ that of the buffer and that of every window that shows it."
          (cond ((and rest (not (equal (spolvero-shell-id-at (funcall at holder)) rest)))
                 (funcall go holder (spolvero-shell--position rest page)))
                ((and (not rest) (not ours)) (funcall go holder (point-min))))))
-     holders ids)))
+     holders ids)
+    ;; An order said where: the point of the buffer goes there, and that of the window one
+    ;; is in, if it shows this buffer.  The other windows keep theirs.
+    (let ((position (and spolvero-shell--resting
+                         (spolvero-shell--position spolvero-shell--resting page))))
+      (setq spolvero-shell--resting nil)
+      (when position
+        (goto-char position)
+        (when (eq (window-buffer (selected-window)) (current-buffer))
+          (set-window-point (selected-window) position))))))
 
 ;;;; One door: every message enters here, one at a time
 
@@ -227,12 +239,15 @@ done."
 
 (defun spolvero-shell--carry-out (buffer order)
   "Carry out ORDER for the application of BUFFER.
-It is a command to perform, or a word to say.  One that cannot be carried out
-is said, and does not stop those after it."
+It is a command to perform, a word to say, or a line for the point to rest on:
+that one waits for the page to be written.  One that cannot be carried out is
+said, and does not stop those after it."
   (condition-case-unless-debug condition
       (sinopia-case spolvero-order order
                     (lambda (steps) (spolvero-shell--perform buffer steps))
-                    (lambda (text) (message "%s" text)))
+                    (lambda (text) (message "%s" text))
+                    (lambda (id)
+                      (with-current-buffer buffer (setq spolvero-shell--resting id))))
     (error (message "An order failed: %s" (error-message-string condition)))))
 
 (defun spolvero-shell--perform (buffer steps)
@@ -294,10 +309,22 @@ It is the one command the keys of an application are bound to."
 
 ;;;; The mode, and opening
 
+(defun spolvero-shell-hints (page id)
+  "The keys that hold on the line ID of PAGE, as a line for a person: a string.
+Each is the key, in bold, and its name.  See `spolvero-page-holds'."
+  (mapconcat (pcase-lambda (`(action ,key ,name ,_))
+               (format " %s %s " (propertize key 'face 'bold) name))
+             (spolvero-page-holds page id)
+             ""))
+
 (define-derived-mode spolvero-shell-mode special-mode "Spolvero"
   "The mode of the buffers of an application written on Spolvero.
-The text is the application's: it is read, and not written in."
+The text is the application's: it is read, and not written in.  The keys that
+hold where the point is are at the top of the window."
   (setq truncate-lines t)
+  (setq header-line-format
+        '(:eval (and spolvero-shell--page (spolvero-shell--ours-p)
+                     (spolvero-shell-hints spolvero-shell--page (spolvero-shell-id-at-point)))))
   (buffer-disable-undo)
   ;; g, in a buffer one only looks at, is `revert-buffer': here it writes the page whole.
   (setq-local revert-buffer-function

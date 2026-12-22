@@ -13,7 +13,7 @@
 ;;   view   : model -> Page             what is seen of it
 ;;
 ;; A step is the model and what is left to do, the orders.  An order is a word for whoever
-;; looks, or a command to perform.  A command is a plan of Sinopia that ends with a message:
+;; looks, a line for the point to rest on, or a command to perform.  A command is a plan of Sinopia that ends with a message:
 ;; steps (`sinopia-steps') whose value is the message.  So what an application asks of the
 ;; world is a value, done later by one function, and what the world answers comes back the one
 ;; way anything comes: as a message.
@@ -54,7 +54,10 @@ performed.")
   ;; STEPS are steps of Sinopia that give a message: it is sent when they end.
   (perform (steps spolvero-app--command))
   ;; A word for the echo area: it asks for no answer.
-  (say (text spolvero-app--word)))
+  (say (text spolvero-app--word))
+  ;; The point is to rest on the line whose id is ID, once the page is written: for when the
+  ;; application knows better than the page where one was looking.
+  (rest (id spolvero-app--word)))
 
 (defun spolvero-step (model &rest orders)
   "The step that leaves MODEL, with ORDERS to carry out: (step MODEL ORDERS)."
