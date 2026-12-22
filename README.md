@@ -4,59 +4,82 @@ Lo spolvero è il modo di portare un disegno sul muro: si fora il contorno sul c
 appoggia all'intonaco e si batte con un sacchetto di polvere di carbone. Sul muro resta il
 disegno, punto per punto, e lo stesso cartone dà sempre lo stesso disegno.
 
-Qui il cartone è una **pagina**, un valore: le righe di un buffer che mostra qualcosa, con i
-toni, i tasti che valgono su ogni riga e ciò che mandano. Il muro è il buffer. Spolvero dice
-come si passa dalla pagina che c'è a quella che ci dev'essere toccando solo ciò che è cambiato,
-e dove resta il punto.
+Spolvero è l'architettura di Elm in un buffer di Emacs. Un'applicazione è un valore: un
+modello, i messaggi, come un messaggio cambia il modello, come il modello si mostra. Ciò che
+mostra è una **pagina**, un valore anche lei: è il cartone. Il muro è il buffer, e Spolvero ci
+porta la pagina toccando solo ciò che è cambiato.
 
-È scritto in Emacs Lisp sopra [Sinopia](https://github.com/avit-io/sinopia): le sue leggi sono
-test, e niente qui tocca un buffer. L'edit che esce è quello di Sinopia, e lo applica
-`sinopia-edit-apply`.
+È scritto in Emacs Lisp sopra [Sinopia](https://github.com/avit-io/sinopia), e le sue leggi
+sono test.
 
 ```elisp
 (require 'spolvero)
 
-;; Dalle righe che ci sono a quelle che ci devono essere: un edit, un valore.
-(spolvero-lines-edit '("a" "c") '("a" "b" "c"))        ; ⇒ ((2 2 "\nb"))
+;; I messaggi: ciò che può succedere.
+(sinopia-defdata conta-msg (piu) (meno))
 
-;; Una pagina: righe, e su ogni riga i tasti che valgono lì.
-(defconst prima
-  (spolvero-page
-   (list (spolvero-line (spolvero-role-heading-line) nil
-                        (list (spolvero-span (spolvero-tone-neutral) "Non in stage")) nil)
-         (spolvero-line (spolvero-role-row-line) '("foo.el")
-                        (list (spolvero-span (spolvero-tone-caution) "  foo.el"))
-                        (list (spolvero-action "s" "stage" '(stage "foo.el"))))
-         (spolvero-line (spolvero-role-row-line) '("bar.el")
-                        (list (spolvero-span (spolvero-tone-caution) "  bar.el"))
-                        (list (spolvero-action "s" "stage" '(stage "bar.el")))))
-   (list (spolvero-action "g" "rileggi" '(refresh)))))
+(defconst conta
+  (spolvero-app
+   ;; Dove comincia: un passo, cioè un modello e niente da fare.
+   :init (spolvero-step 0)
+   ;; Come un messaggio cambia il modello.
+   :update (lambda (msg n)
+             (sinopia-case conta-msg msg
+                           (lambda () (spolvero-step (1+ n)))
+                           (lambda () (spolvero-step (1- n)))))
+   ;; Come il modello si mostra: una pagina, con i tasti che valgono sulla riga.
+   :view (lambda (n)
+           (spolvero-page
+            (list (spolvero-line (spolvero-role-row-line) '("n")
+                                 (list (spolvero-span (spolvero-tone-neutral) (format "%d" n)))
+                                 (list (spolvero-action "+" "più" (conta-msg-piu))
+                                       (spolvero-action "-" "meno" (conta-msg-meno)))))
+            nil))))
 
-(spolvero-page-text prima)                 ; ⇒ "Non in stage\n  foo.el\n  bar.el"
-(spolvero-page-sends prima "bar.el" "s")   ; ⇒ ((stage "bar.el"))
-(spolvero-page-sends prima "bar.el" "g")   ; ⇒ ((refresh))
+(spolvero-open "*conta*" conta)            ; il buffer: + e - contano, q lo chiude
 
-;; La riga su cui stava il punto non c'è più: resta sulla più vicina rimasta.
-(spolvero-page-rest prima dopo "bar.el")   ; ⇒ ("foo.el"), se in `dopo' bar.el è andata via
+;; La stessa applicazione, senza buffer: una fila di messaggi, il modello che resta.
+(spolvero-app-run conta (list (conta-msg-piu) (conta-msg-piu) (conta-msg-meno)))
+;; ⇒ (step 1 nil)
 ```
 
-**La pagina è un valore.** Chi ha un buffer suo non ci scrive: dice che cosa c'è sulla pagina.
-La forma e le parole sono quelle di [Scalpello](https://github.com/avit-io/scalpello)
-(`affresco/app.bot`): una pagina fatta là è una pagina qui.
+**Un'applicazione è un valore.** Non tocca il mondo e non sa che c'è un buffer. Si prova su
+valori: rigiocare gli stessi messaggi dà lo stesso modello e la stessa pagina.
+
+**Ciò che chiede al mondo è un valore.** Un passo porta il modello e gli ordini. Un ordine è un
+comando, cioè un piano di Sinopia che finisce con un messaggio: il mondo risponde per l'unica
+strada da cui arriva tutto.
+
+```elisp
+(spolvero-step n
+  (spolvero-order-perform
+   (sinopia-steps
+     (use esito (sinopia-steps-effect #'sinopia-effect-run '("git" "add" "bar.el")))
+     (done (lista-msg-messo "bar.el" esito)))))
+```
 
 **Si riscrive solo ciò che cambia.** Cancellare il buffer e riscriverlo perde ciò che Emacs
 tiene nel testo: il punto, quello di ogni altra finestra, i marker degli altri. Una riga che
 resta, nel suo ordine, non viene toccata.
 
-**Il punto non è nel modello.** È di Emacs, come muoverlo. Qui si dice solo su quale riga
-resta, per l'id della riga: se c'è ancora, lì; se no, sulla più vicina rimasta dopo di lei, o
-prima. Se una riga che si è spostata è la stessa riga lo dice chi dà gli id.
+**Il punto non è nel modello.** È di Emacs, come muoverlo. Si dice solo su quale riga resta,
+per l'id della riga: se c'è ancora, lì; se no, sulla più vicina rimasta dopo di lei, o prima.
+Se una riga che si è spostata è la stessa riga lo dice chi dà gli id.
+
+**Un file solo tocca Emacs.** È il guscio, `spolvero-shell`: dà il buffer, scrive la pagina,
+fa di un tasto il messaggio che la pagina dice, esegue i comandi. Il resto sono funzioni su
+valori.
 
 ## Che cosa c'è, e che cosa no
 
-C'è il nucleo puro: le righe (`spolvero-lines`), la pagina (`spolvero-page`), le loro leggi.
-Non c'è ancora il guscio: il modo del buffer, i colori, i tasti, i piani, ciò che si ascolta.
-Il disegno, con le firme, le leggi e i limiti, è in [docs/design.org](docs/design.org).
+C'è ciò che serve per scrivere un'applicazione: il modello, i messaggi, i comandi, la pagina,
+i tasti, il punto. Non c'è ancora ciò che si ascolta (il tempo, un processo che parla), né i
+componenti (tabelle, sezioni). Il disegno, con le firme, le leggi e i limiti, è in
+[docs/design.org](docs/design.org).
+
+La forma e le parole della pagina sono quelle di
+[Scalpello](https://github.com/avit-io/scalpello) (`affresco/app.bot`): una pagina fatta là è
+una pagina qui.
 
 ## Averlo in Emacs
 
@@ -82,7 +105,8 @@ come le ha `flake.lock`, e `nix flake check` dice se non sono quelle.
 
 ## I parenti
 
-- [Sinopia](https://github.com/avit-io/sinopia): su cui è scritto. L'edit, le schede, le leggi.
+- [Sinopia](https://github.com/avit-io/sinopia): su cui è scritto. L'edit, i piani, le schede,
+  le leggi.
 - [Scalpello](https://github.com/avit-io/scalpello): da cui viene l'idea. Là l'applicazione è
   un tipo di Bottega e il guscio ridipinge la pagina intera.
 - [Ponteggio](https://github.com/avit-io/ponteggio): che lo userà dove gli conviene.

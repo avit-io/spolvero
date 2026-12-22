@@ -1,12 +1,19 @@
 #+title: Spolvero: il disegno
-#+subtitle: Una pagina come valore, e l'edit più piccolo che la mostra
+#+subtitle: L'architettura di Elm in un buffer di Emacs, sopra Sinopia
 
 * L'idea
 
-Un buffer che mostra un modello ha tre cose che non sono testo: ciò che
-si vede, ciò che un tasto fa, e dove sta il punto. In Emacs sono mescolate
-nel buffer, e chiunque le tocca. Qui sono tre funzioni di un valore, la
-/pagina/.
+Un'applicazione che ha un buffer suo è un valore: un /modello/, ciò che
+sa; i /messaggi/, ciò che può succedere; e tre cose, dove comincia, come
+un messaggio cambia il modello, come il modello si mostra. È
+l'architettura di Elm. L'applicazione non tocca il mondo e non sa che c'è
+un buffer: ciò che chiede è un valore, e ciò che il mondo risponde torna
+per l'unica strada da cui torna tutto, come messaggio.
+
+Ciò che mostra è una /pagina/, un valore anche lei. Un buffer che mostra
+un modello ha tre cose che non sono testo: ciò che si vede, ciò che un
+tasto fa, e dove sta il punto. In Emacs sono mescolate nel buffer, e
+chiunque le tocca. Qui sono tre funzioni della pagina.
 
 1. *La pagina è un valore.* Chi ha un buffer suo non ci scrive: dice che
    cosa c'è sulla pagina. Righe, ogni riga fatta di tratti, ogni tratto un
@@ -22,8 +29,9 @@ nel buffer, e chiunque le tocca. Qui sono tre funzioni di un valore, la
    una riga /sia/ lo sa chi scrive la pagina, e lo dice con l'id: lo
    stesso id, la stessa riga.
 
-Niente qui tocca un buffer. L'edit lo applica =sinopia-edit-apply=, che
-resta l'unico posto dove un buffer cambia.
+Un file solo tocca Emacs, il /guscio/ (=spolvero-shell=). Gli altri tre
+sono funzioni su valori. E il testo di un buffer cambia in un posto solo,
+che è di Sinopia: =sinopia-edit-apply=.
 
 * Da dove viene
 
@@ -33,20 +41,26 @@ Emacs. Le parole sono le sue (pagina, riga, tratto, tono, ruolo, azione) e
 anche la rappresentazione, che è quella di Bottega: una pagina fatta là è
 una pagina qui.
 
-Due cose cambiano.
+Queste cose cambiano.
 
 - Il guscio di Scalpello cancella il buffer e ridipinge la pagina intera,
   poi riporta il punto sulla riga con lo stesso id. Qui si riscrive ciò
   che è cambiato, e ciò che resta non perde le sue posizioni.
 - Là, se la riga del punto non c'è più, il punto va sulla prima riga. Qui
-  va sulla più vicina rimasta.
+  va sulla più vicina rimasta. E vale per il punto di ogni finestra.
+- Là ogni tasto di una riga è una chiusura che tiene il suo messaggio.
+  Qui tutti i tasti sono un comando solo, e il messaggio lo si chiede
+  alla pagina: nel buffer non c'è nessun messaggio.
+- Là un comando è un =Cmd= di Bottega, con il suo esecutore. Qui è un
+  piano di Sinopia, e lo esegue =sinopia-effect-perform-later=.
 
 Bottega resta dove le leggi sono teoremi. Qui sono test, come in Sinopia.
 
 * I pezzi
 
-Due file in =lisp/=, e la porta =spolvero.el=. =spolvero-lines= dipende da
-Sinopia; =spolvero-page= da lui. Solo funzioni su valori.
+Quattro file in =lisp/=, e la porta =spolvero.el=. =spolvero-lines=
+dipende da Sinopia; =spolvero-page= da lui; =spolvero-app= dalla pagina;
+=spolvero-shell= da tutti. I primi tre sono funzioni su valori.
 
 ** =spolvero-lines=: dalle righe che ci sono a quelle che ci devono essere
 
@@ -154,6 +168,99 @@ Leggi:
   e su nessuna solo se non ce n'è; se la sua è andata via è sulla più
   vicina rimasta, dopo e poi prima
 
+** =spolvero-app=: l'applicazione
+
+#+begin_example
+Order = (perform comando) | (say testo)
+Step  = (step modello (List Order))
+App   = init : Step, update : messaggio × modello → Step, view : modello → Page
+
+spolvero-order-perform, spolvero-order-say  : i costruttori degli ordini
+spolvero-step        : modello × Order… → Step
+spolvero-step-model  : Step → modello            ; chi non è un passo è rifiutato
+spolvero-step-orders : Step → List Order
+spolvero-app         : &key init update view → App
+
+spolvero-app-take    : App × modello × messaggio → Step
+spolvero-app-run     : App × List messaggio × [Step] → Step
+spolvero-app-page    : App × modello → Page
+
+spolvero-command-plan : comando × (messaggio → …) → piano di Sinopia
+#+end_example
+
+Un /passo/ è il modello e ciò che resta da fare, gli /ordini/. Un ordine è
+una parola per chi guarda, o un /comando/ da eseguire. Un comando sono
+passi di Sinopia (=sinopia-steps=) il cui valore è un messaggio: un piano
+che finisce con un messaggio.
+
+=spolvero-app-run= dice che cosa un'applicazione fa di una fila di
+messaggi, senza buffer e senza mondo: il modello che resta, e gli ordini
+nell'ordine in cui sono venuti. Niente è eseguito. È così che
+un'applicazione si prova, su valori. Che cosa vuol dire un comando lo dice
+=sinopia-effect-denote= del suo piano, come di ogni piano.
+
+Leggi:
+
+- le schede di Sinopia per l'ordine e per il passo
+- senza messaggi un'applicazione è dove comincia
+- un messaggio è il suo =update=: il suo modello, e i suoi ordini dopo
+  quelli di prima
+- due file di messaggi sono una dopo l'altra: rigiocare gli stessi
+  messaggi dà lo stesso
+- un =update= che non dà un passo e una =view= che non dà una pagina sono
+  rifiutati, come =car= rifiuta un numero
+
+** =spolvero-shell=: il guscio
+
+#+begin_example
+spolvero-open        : nome × App → buffer        ; lo apre e lo mostra
+spolvero-shell-start : nome × App → buffer        ; lo avvia, senza mostrarlo
+spolvero-shell-send  : buffer × messaggio → effetto   ; l'unica porta
+spolvero-shell-key   : tasto → effetto            ; ciò che il tasto manda dov'è il punto
+spolvero-shell-press : comando: il tasto appena premuto
+spolvero-shell-model : buffer → modello
+spolvero-shell-page  : buffer → Page              ; ciò che si vede, come valore
+spolvero-shell-id-at : posizione × [buffer] → id | nil
+spolvero-shell-paint : Line × toni × ruoli → stringa
+spolvero-shell-tone-faces, -role-faces : la faccia di ogni tono e di ogni ruolo
+#+end_example
+
+C'è una porta sola. Un tasto, la fine di un comando, chiunque abbia un
+messaggio suo (un timer, il filtro di un processo) lo manda con
+=spolvero-shell-send=. Un messaggio che arriva mentre se ne sta prendendo
+un altro aspetta il suo turno. Quando non ne restano, la pagina è
+descritta una volta, e scritta.
+
+Scrivere è: l'edit dalla pagina che c'è a quella nuova, applicato; poi
+ogni punto, quello del buffer e quello di ogni finestra che lo mostra,
+messo dove la pagina dice che resta, se non c'è già. Se il testo non è
+quello che il guscio ha lasciato (qualcun altro ci ha scritto, o le facce
+sono cambiate), è riscritto intero.
+
+I tasti sono di Emacs. Ogni riga porta una keymap con i suoi tasti, tutti
+legati a =spolvero-shell-press=; quelli che valgono ovunque sono nella
+keymap del buffer. Un tasto che la riga non ha cade su ciò che vale
+ovunque, e poi su Emacs: muoversi, cercare e uscire non sono rifatti. Su
+quale riga è il punto lo dice il numero della riga, e l'id lo dice la
+pagina.
+
+Un comando lo esegue =sinopia-effect-perform-later=: Emacs resta libero,
+e uccidere il buffer lo ferma. Ciò che il piano dice va nell'area di eco;
+una persona a cui chiede risponde nel minibuffer.
+
+Leggi (dell'effetto: aprono un buffer):
+
+- fedeltà: dopo qualunque fila di messaggi, nel buffer c'è il testo della
+  pagina del modello che =spolvero-app-run= dà
+- se un altro ha scritto nel buffer, il messaggio dopo lo riscrive com'è
+  giusto
+- dopo ogni messaggio il punto è sulla riga che =spolvero-page-rest= dice,
+  e alla sua colonna se la riga è fra quelle che l'edit tiene
+- esempi: i toni, i ruoli e i tasti come sono dipinti; un tasto premuto
+  passa dalle keymap di Emacs; il punto di un'altra finestra; un comando
+  eseguito davvero, e fermato quando il buffer muore; un messaggio che
+  arriva dentro un passo aspetta; una domanda a una persona
+
 * Limiti
 
 - Le leggi sono test: valgono sui casi che i generatori danno. Per le
@@ -177,25 +284,30 @@ Leggi:
   =equal=: un messaggio con una funzione dentro non si confronta bene.
 - Chi esce da una pagina con =spolvero-page-lines= la fa controllare
   tutta, ogni volta.
-- Il buffer lo può toccare chiunque. Spolvero non lo impedisce e, da solo,
-  non se ne accorge: l'edit è giusto se nel buffer c'è la pagina vecchia.
+- Il buffer lo può toccare chiunque, e Spolvero non lo impedisce. Il
+  guscio si accorge di un carattere cambiato, e riscrive tutto. Non si
+  accorge di chi cambia solo le proprietà del testo: =g= riscrive tutto.
+- Un =update= che segnala un errore perde il suo messaggio e quelli che
+  aspettavano: il modello resta quello di prima.
+- Un comando che esce senza dare un valore non manda niente. Ciò che un
+  piano stampa con =out= non va da nessuna parte: un'applicazione non ha
+  un'uscita standard.
+- Una domanda a una persona si fa nel minibuffer mentre il passo è ancora
+  in corso: la pagina che si vede è quella di prima.
+- Non c'è ancora niente da ascoltare: un timer o un processo propri
+  mandano i loro messaggi con =spolvero-shell-send=, a mano.
+- Un'applicazione non finisce con un valore, e non si apre da un piano.
 
 * Dopo
 
 Nell'ordine in cui serve.
 
-1. Il guscio: un modo per i buffer di un'applicazione; chi dipinge (il
-   tono dà la faccia, l'id sta sulla riga); un comando solo per tutti i
-   tasti, che chiede alla pagina che cosa mandano; il punto rimesso con
-   =spolvero-page-rest=; la pagina ridipinta quando Emacs sta per
-   mostrarla; se il buffer non è quello lasciato, riscritto intero.
-2. La forma dell'applicazione, da =affresco/app.bot=: il passo (modello e
-   ordini), =update=, =render=; un piano che finisce con un messaggio,
-   sopra =sinopia-steps= e =sinopia-effect-perform-later=.
-3. Guardare e premere senza tastiera: ciò che si vede come dato, un tasto
+1. Ciò che si ascolta: le sottoscrizioni, come le dichiara il modello;
+   le sorgenti di Emacs, e il tempo.
+2. Guardare e premere senza tastiera: ciò che si vede come dato, un tasto
    su una riga, una risposta. È ciò che Scalpello dà a un agente.
-4. Ciò che si ascolta: le sorgenti di Emacs, e il tempo.
-5. I componenti: una tabella con le sue colonne, le sezioni che si
-   aprono e si chiudono.
-6. Due applicazioni per provarlo: una pagina di stato, per il punto; un
+3. Un'applicazione che finisce con un valore, aperta da un piano.
+4. I componenti: una tabella con le sue colonne, le sezioni che si
+   aprono e si chiudono; i tasti che valgono, in cima alla finestra.
+5. Due applicazioni per provarlo: una pagina di stato, per il punto; un
    Pong, per il tempo.

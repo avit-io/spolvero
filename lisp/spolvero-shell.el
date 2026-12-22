@@ -1,0 +1,320 @@
+;;; spolvero-shell.el --- The shell: the one place where an application touches Emacs  -*- lexical-binding: t; -*-
+
+;; Package-Requires: ((emacs "30.1") (sinopia "0.1.0"))
+
+;;; Commentary:
+;; An application (`spolvero-app') is a value: a model, how a message changes it, how it is
+;; shown.  This file is its shell, one for all applications.  It gives it a buffer, writes in
+;; it the page the application describes, turns a key into the message the page says it
+;; sends, performs its commands and brings back the message each ends with.
+;;
+;; There is one door: `spolvero-shell-send'.  A key, the end of a command, whatever happens
+;; becomes a message and waits its turn; when none is left the page is described once, and
+;; written.  There is no loop of ours: the turns are given by Emacs.
+;;
+;; The buffer is written by what changed (`spolvero-page-edit'), and the text changes in one
+;; place, `sinopia-edit-apply'.  Then each point, that of the buffer and that of every window
+;; that shows it, is put where the page says it rests (`spolvero-page-rest'), if it is not
+;; there already.  Anyone can write in a buffer: if someone else did, the shell sees that the
+;; text is not the one it left, and writes it whole.
+;;
+;; The keys are Emacs's.  Each line carries a keymap with its keys, all bound to one command,
+;; `spolvero-shell-press': no message is in the buffer, and what a key sends is asked of the
+;; page, where the point is.  A key the line does not have falls to what it does anywhere, and
+;; then to Emacs: moving, searching and leaving are not remade here.
+;;
+;; A command is a plan of Sinopia, done by `sinopia-effect-perform-later': Emacs is free while
+;; it runs, and killing the buffer stops it.  What a plan says is said in the echo area; a
+;; person it asks answers in the minibuffer.
+
+;;; Code:
+
+(require 'cl-lib)
+(require 'seq)
+(require 'subr-x)
+(require 'sinopia-sum)
+(require 'sinopia-edit)
+(require 'sinopia-effect)
+(require 'spolvero-lines)
+(require 'spolvero-page)
+(require 'spolvero-app)
+
+(defgroup spolvero nil
+  "Applications in a buffer, as values."
+  :group 'applications)
+
+(defcustom spolvero-shell-tone-faces
+  '((neutral . nil)
+    (good . success)
+    (caution . warning)
+    (bad . error)
+    (muted . shadow))
+  "The face of each tone, for every application.
+An application says what a piece of text means; this says how that looks."
+  :type '(alist :key-type symbol :value-type (choice face (const nil))))
+
+(defcustom spolvero-shell-role-faces
+  '((heading-line . bold))
+  "The face added to every span of a line, by the role of the line."
+  :type '(alist :key-type symbol :value-type face))
+
+(defvar spolvero-shell-mode-map)
+
+(defvar-local spolvero-shell--app nil "The application of this buffer.")
+(defvar-local spolvero-shell--model nil "Its model, now.")
+(defvar-local spolvero-shell--page nil "The page that was written in this buffer last.")
+(defvar-local spolvero-shell--style nil "The faces it was written with.")
+(defvar-local spolvero-shell--tick nil "The tick of the text as the shell left it.")
+(defvar-local spolvero-shell--waiting nil
+  "What waits to be taken in, the oldest first: functions from the model to a step.")
+(defvar-local spolvero-shell--taking nil "Non-nil while what waits is being taken in.")
+(defvar-local spolvero-shell--works nil "The buffers of the plans of this buffer that run.")
+(defvar-local spolvero-shell--said nil "What a plan of this buffer said last: its question.")
+
+;;;; Painting: a line as it is written
+
+(defun spolvero-shell--keymap (actions &optional parent)
+  "A keymap with the key of each of ACTIONS bound to `spolvero-shell-press'.
+PARENT, if given, is the keymap it falls back on.  No message is in it: two
+lines with the same keys have keymaps that are `equal'."
+  (let ((map (make-sparse-keymap)))
+    (when parent (set-keymap-parent map parent))
+    (seq-do (lambda (action) (keymap-set map (nth 1 action) #'spolvero-shell-press)) actions)
+    map))
+
+(defun spolvero-shell-paint (line &optional tones roles)
+  "LINE as it is written in a buffer: a string with no newline.
+Each span has the face of its tone, by the alist TONES, and that of the role of
+the line, by the alist ROLES.  A line with an id has it on its text, as the
+property `spolvero-id'; one with actions has a keymap with their keys."
+  (pcase-let* ((`(laid (,role) ,id ,spans ,actions) line)
+               (role-face (alist-get role roles))
+               (text (apply #'concat
+                            (seq-map (pcase-lambda (`(span (,tone) ,text))
+                                       (let ((faces (seq-filter #'identity
+                                                                (list (alist-get tone tones)
+                                                                      role-face))))
+                                         (if faces (propertize text 'face faces) text)))
+                                     spans))))
+    (apply #'propertize text
+           (append (and id (list 'spolvero-id (car id)))
+                   (and actions (list 'keymap (spolvero-shell--keymap actions)))))))
+
+;;;; Where a point is, by the page
+
+(defun spolvero-shell-id-at (position &optional buffer)
+  "The id of the line at POSITION in BUFFER, by the page written in it; or nil.
+BUFFER is the current one if not given.  It is nil on a line the point cannot
+rest on.  The line is known by its number: it is the page that says its id."
+  (with-current-buffer (or buffer (current-buffer))
+    (and spolvero-shell--page
+         (spolvero-line-id (nth (1- (line-number-at-pos position t))
+                                (spolvero-page-lines spolvero-shell--page))))))
+
+(defun spolvero-shell-id-at-point ()
+  "The id of the line the point is on, by the page of this buffer; or nil."
+  (spolvero-shell-id-at (point)))
+
+(defun spolvero-shell--position (id page)
+  "Where the line of PAGE with ID begins in this buffer, which shows PAGE; or nil."
+  (let ((place (seq-position (seq-map #'spolvero-line-id (spolvero-page-lines page)) id)))
+    (and place
+         (save-excursion
+           (save-restriction
+             (widen)
+             (goto-char (point-min))
+             (forward-line place)
+             (point))))))
+
+;;;; Writing: the one place where the buffer of an application changes
+
+(defun spolvero-shell--ours-p ()
+  "Whether the text of this buffer is the one the shell left."
+  (and spolvero-shell--page (eql spolvero-shell--tick (buffer-chars-modified-tick))))
+
+(defun spolvero-shell--write (page)
+  "Make this buffer show PAGE, and put each point where it rests.
+If the text is the one the shell left, only what changed is written; if someone
+else wrote in it, or the faces changed, it is written whole.  The points are
+that of the buffer and that of every window that shows it."
+  (let* ((style (list spolvero-shell-tone-faces spolvero-shell-role-faces))
+         (paint (lambda (line) (apply #'spolvero-shell-paint line style)))
+         (ours (and (spolvero-shell--ours-p) (equal spolvero-shell--style style)))
+         (last (or spolvero-shell--page spolvero-page-empty))
+         (holders (cons 'buffer (get-buffer-window-list (current-buffer) nil t)))
+         (at (lambda (holder) (if (windowp holder) (window-point holder) (point))))
+         (go (lambda (holder position)
+               (if (windowp holder) (set-window-point holder position) (goto-char position))))
+         ;; On which line each point is, before anything changes.  In a text that is not
+         ;; ours the number of a line says nothing: what is left is the id written on it.
+         (ids (seq-map (lambda (holder)
+                         (let ((position (funcall at holder)))
+                           (cond ((spolvero-shell--ours-p) (spolvero-shell-id-at position))
+                                 (spolvero-shell--page
+                                  (get-text-property (min position (max (point-min) (1- (point-max))))
+                                                     'spolvero-id)))))
+                       holders)))
+    (save-restriction
+      (widen)
+      (let ((inhibit-read-only t))
+        (sinopia-edit-apply
+         (if ours
+             (spolvero-page-edit last page paint (point-min))
+           (sinopia-edit (point-min) (point-max)
+                         (spolvero-lines-text (seq-map paint (spolvero-page-lines page))))))))
+    (setq spolvero-shell--page page
+          spolvero-shell--style style
+          spolvero-shell--tick (buffer-chars-modified-tick))
+    ;; The keys that hold anywhere are the buffer's; those of a line are on its text.
+    (use-local-map (spolvero-shell--keymap (spolvero-page-anywhere page) spolvero-shell-mode-map))
+    (seq-mapn
+     (lambda (holder id)
+       (let ((rest (car (if id
+                            (spolvero-page-rest last page id)
+                          ;; A text written whole: the first line the point can rest on.
+                          (and (not ours) (seq-take (spolvero-page-ids page) 1))))))
+         (cond ((and rest (not (equal (spolvero-shell-id-at (funcall at holder)) rest)))
+                (funcall go holder (spolvero-shell--position rest page)))
+               ((and (not rest) (not ours)) (funcall go holder (point-min))))))
+     holders ids)))
+
+;;;; One door: every message enters here, one at a time
+
+(defun spolvero-shell--enter (buffer make-step)
+  "Hand BUFFER something to take in: MAKE-STEP makes a step of the model of then.
+What comes while something is being taken in waits its turn.  When nothing is
+left the page is described once, and written."
+  (when (buffer-live-p buffer)
+    (with-current-buffer buffer
+      (setq spolvero-shell--waiting (append spolvero-shell--waiting (list make-step)))
+      (unless spolvero-shell--taking
+        (setq spolvero-shell--taking t)
+        (unwind-protect
+            (progn
+              (while spolvero-shell--waiting
+                (let ((step (funcall (car spolvero-shell--waiting) spolvero-shell--model)))
+                  (setq spolvero-shell--waiting (cdr spolvero-shell--waiting)
+                        spolvero-shell--model (spolvero-step-model step))
+                  (seq-do (lambda (order) (spolvero-shell--carry-out buffer order))
+                          (spolvero-step-orders step))))
+              (spolvero-shell--write
+               (spolvero-app-page spolvero-shell--app spolvero-shell--model)))
+          (setq spolvero-shell--taking nil
+                spolvero-shell--waiting nil))))))
+
+(defun spolvero-shell-send (buffer message)
+  "Bring MESSAGE to the application of BUFFER.
+It is the one way in: a key, the end of a command, and whoever has a message of
+its own, as a timer or a filter, send it here.  If BUFFER is gone nothing is
+done."
+  (spolvero-shell--enter
+   buffer (lambda (model) (spolvero-app-take spolvero-shell--app model message))))
+
+;;;; The orders
+
+(defun spolvero-shell--carry-out (buffer order)
+  "Carry out ORDER for the application of BUFFER.
+It is a command to perform, or a word to say."
+  (sinopia-case spolvero-order order
+                (lambda (steps) (spolvero-shell--perform buffer steps))
+                (lambda (text) (message "%s" text))))
+
+(defun spolvero-shell--perform (buffer steps)
+  "Do the command STEPS for BUFFER, without waiting.
+Its message is sent when it ends.  What the plan says is said in the echo
+area.  A person it asks answers in the minibuffer, to what it said last; C-g
+there is (err no-person)."
+  (with-current-buffer buffer
+    (let ((work (sinopia-effect-perform-later
+                 (spolvero-command-plan steps (lambda (message)
+                                                (spolvero-shell-send buffer message)))
+                 (lambda (_result)
+                   (when (buffer-live-p buffer)
+                     (with-current-buffer buffer
+                       (setq spolvero-shell--works
+                             (seq-filter #'buffer-live-p spolvero-shell--works)))))
+                 (lambda (channel text)
+                   (when (and (memq channel '(say tell)) (buffer-live-p buffer))
+                     (with-current-buffer buffer (setq spolvero-shell--said text))
+                     (message "%s" (string-trim-right text))))
+                 (lambda (answer)
+                   (funcall answer
+                            (condition-case nil
+                                (sinopia-ok (read-string
+                                             (or (and (buffer-live-p buffer)
+                                                      (buffer-local-value 'spolvero-shell--said
+                                                                          buffer))
+                                                 "")))
+                              (quit (sinopia-err 'no-person))))))))
+      ;; A plan that is over already has no buffer left to kill.
+      (when (buffer-live-p work)
+        (setq spolvero-shell--works (cons work spolvero-shell--works))))))
+
+(defun spolvero-shell--stop ()
+  "Stop the plans of this buffer that run: it is being killed, or started again."
+  (let ((works spolvero-shell--works))
+    (setq spolvero-shell--works nil)
+    (seq-do (lambda (work) (when (buffer-live-p work) (kill-buffer work))) works)))
+
+;;;; The keys
+
+(defun spolvero-shell-key (key)
+  "Send what KEY sends where the point is, in the application of this buffer.
+KEY is as Emacs writes it, \"s\" or \"C-c C-c\".  It is what a person does by
+pressing it; a key that sends nothing there is a `user-error'."
+  (unless spolvero-shell--app (user-error "This buffer has no application"))
+  ;; What a key sends is said by the line the point is on: the text has to be ours.
+  (unless (spolvero-shell--ours-p) (spolvero-shell--write spolvero-shell--page))
+  (pcase (spolvero-page-sends spolvero-shell--page (spolvero-shell-id-at-point) key)
+    (`(,message) (spolvero-shell-send (current-buffer) message))
+    (_ (user-error "Here %s does nothing" key))))
+
+(defun spolvero-shell-press ()
+  "Send what the key just pressed sends where the point is.
+It is the one command the keys of an application are bound to."
+  (interactive)
+  (spolvero-shell-key (key-description (this-single-command-keys))))
+
+;;;; The mode, and opening
+
+(define-derived-mode spolvero-shell-mode special-mode "Spolvero"
+  "The mode of the buffers of an application written on Spolvero.
+The text is the application's: it is read, and not written in."
+  (setq truncate-lines t)
+  (buffer-disable-undo)
+  ;; g, in a buffer one only looks at, is `revert-buffer': here it writes the page whole.
+  (setq-local revert-buffer-function
+              (lambda (&rest _)
+                (setq spolvero-shell--tick nil)
+                (spolvero-shell--write spolvero-shell--page)))
+  (add-hook 'kill-buffer-hook #'spolvero-shell--stop nil t))
+
+(defun spolvero-shell-model (buffer)
+  "The model of the application of BUFFER, now."
+  (buffer-local-value 'spolvero-shell--model buffer))
+
+(defun spolvero-shell-page (buffer)
+  "The page written in BUFFER last: what is seen, as a value."
+  (buffer-local-value 'spolvero-shell--page buffer))
+
+(defun spolvero-shell-start (name app)
+  "Start the application APP in the buffer called NAME, and give the buffer.
+The buffer is not shown: see `spolvero-open'.  If it was there, what it had is
+written over, and the plans of an application that ran in it are stopped."
+  (let ((buffer (get-buffer-create name)))
+    (with-current-buffer buffer
+      (spolvero-shell--stop)
+      (spolvero-shell-mode)
+      (setq spolvero-shell--app app)
+      (spolvero-shell--enter buffer (lambda (_model) (spolvero-app-init app))))
+    buffer))
+
+(defun spolvero-open (name app)
+  "Open the application APP in the buffer called NAME, and show it.
+It gives the buffer."
+  (let ((buffer (spolvero-shell-start name app)))
+    (pop-to-buffer-same-window buffer)
+    buffer))
+
+(provide 'spolvero-shell)
+;;; spolvero-shell.el ends here

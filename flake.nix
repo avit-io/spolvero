@@ -1,5 +1,5 @@
 {
-  description = "Spolvero: a page as a value in a buffer of Emacs, and the least edit that shows it";
+  description = "Spolvero: the Elm architecture in a buffer of Emacs, on top of Sinopia";
 
   # Sinopia is the library this is written on, and the check of the subset it is written in
   # (tools/good-parts.el). Its nixpkgs is ours: one Emacs for both.
@@ -45,7 +45,8 @@
         # The skills in the repository are those of flake.lock.
         skills = skills.check;
 
-        # No warning is let through, and the laws as tests: one of them does an edit in a buffer.
+        # No warning is let through, and the laws as tests: those of the shell open buffers, and
+        # two examples run a command.
         lisp = pkgs.runCommand "spolvero-test-lisp"
           {
             src = pkgs.lib.fileset.toSource {
@@ -69,7 +70,7 @@
         package = pkgs.runCommand "spolvero-test-package"
           { nativeBuildInputs = [ (pkgs.emacs-nox.pkgs.withPackages (epkgs: [ epkgs.spolvero ])) ]; } ''
           export HOME=$TMPDIR
-          emacs --batch --eval "(progn (require 'spolvero) (princ (spolvero-lines-edit '(\"a\" \"c\") '(\"a\" \"b\" \"c\"))))"
+          emacs --batch --eval "(progn (require 'spolvero) (princ (spolvero-app-run (spolvero-app :init (spolvero-step 0) :update (lambda (_ n) (spolvero-step (1+ n)))) '(a b))))"
           touch $out
         '';
       };
