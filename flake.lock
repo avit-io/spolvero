@@ -1,0 +1,82 @@
+{
+  "nodes": {
+    "nixpkgs": {
+      "locked": {
+        "lastModified": 1796759870,
+        "narHash": "sha256-VOpY2+ZkjM73wWLzA8h/wH6K6oCNd0xkPz/pTEQ4uPE=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "4d32be5ef474bfdd57d7074c70e61e1f029b62af",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixos-26.11",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "ocra": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797934119,
+        "narHash": "sha256-1AW3otIb52mJWVLldhJ59oeJGyJQW7Hg0TngPHewU+c=",
+        "owner": "avit-io",
+        "repo": "ocra",
+        "rev": "096a086446c6516fdae88102454076d6141aaadc",
+        "type": "github"
+      },
+      "original": {
+        "owner": "avit-io",
+        "repo": "ocra",
+        "type": "github"
+      }
+    },
+    "root": {
+      "inputs": {
+        "nixpkgs": [
+          "sinopia",
+          "nixpkgs"
+        ],
+        "sinopia": "sinopia",
+        "taccuino": "taccuino"
+      }
+    },
+    "sinopia": {
+      "inputs": {
+        "nixpkgs": "nixpkgs",
+        "ocra": "ocra"
+      },
+      "locked": {
+        "lastModified": 1797956977,
+        "narHash": "sha256-m86EnCNxpUBQdlSkOpB3OxYBntt59t0yAJ4xqKn8BYw=",
+        "owner": "avit-io",
+        "repo": "sinopia",
+        "rev": "a23f41602f0e1e18db5ed4e8a627394479541821",
+        "type": "github"
+      },
+      "original": {
+        "owner": "avit-io",
+        "repo": "sinopia",
+        "type": "github"
+      }
+    },
+    "taccuino": {
+      "locked": {
+        "lastModified": 1797934445,
+        "narHash": "sha256-XpryDT95/aI4Pn5bIU5tUJZw7IMSZgRx99p9dkwRexs=",
+        "owner": "avit-io",
+        "repo": "taccuino",
+        "rev": "c7b5aed9d99d9c36800edc61a767046d86cedc1d",
+        "type": "github"
+      },
+      "original": {
+        "owner": "avit-io",
+        "repo": "taccuino",
+        "type": "github"
+      }
+    }
+  },
+  "root": "root",
+  "version": 7
+}

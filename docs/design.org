@@ -1,0 +1,201 @@
+#+title: Spolvero: il disegno
+#+subtitle: Una pagina come valore, e l'edit più piccolo che la mostra
+
+* L'idea
+
+Un buffer che mostra un modello ha tre cose che non sono testo: ciò che
+si vede, ciò che un tasto fa, e dove sta il punto. In Emacs sono mescolate
+nel buffer, e chiunque le tocca. Qui sono tre funzioni di un valore, la
+/pagina/.
+
+1. *La pagina è un valore.* Chi ha un buffer suo non ci scrive: dice che
+   cosa c'è sulla pagina. Righe, ogni riga fatta di tratti, ogni tratto un
+   testo con un tono; su una riga i tasti che valgono lì, ciascuno con il
+   messaggio che manda. Anche il messaggio è un valore.
+2. *Si riscrive solo ciò che cambia.* Da una pagina all'altra si passa con
+   un edit di Sinopia. Una riga che resta, nel suo ordine, non è toccata:
+   una posizione su di lei resta dov'era. È ciò che cancellare e
+   riscrivere perde: il punto, il punto di ogni altra finestra, dove
+   comincia ogni finestra, i marker degli altri.
+3. *Il punto non è nel modello.* È di Emacs, come muoverlo. Si dice solo
+   su quale riga resta, per l'id della riga e per nient'altro. Che cosa
+   una riga /sia/ lo sa chi scrive la pagina, e lo dice con l'id: lo
+   stesso id, la stessa riga.
+
+Niente qui tocca un buffer. L'edit lo applica =sinopia-edit-apply=, che
+resta l'unico posto dove un buffer cambia.
+
+* Da dove viene
+
+La forma è quella di Scalpello (=affresco/app.bot=), dove un'applicazione è
+un tipo di Bottega: modello, messaggi, =update=, =render=, e un guscio in
+Emacs. Le parole sono le sue (pagina, riga, tratto, tono, ruolo, azione) e
+anche la rappresentazione, che è quella di Bottega: una pagina fatta là è
+una pagina qui.
+
+Due cose cambiano.
+
+- Il guscio di Scalpello cancella il buffer e ridipinge la pagina intera,
+  poi riporta il punto sulla riga con lo stesso id. Qui si riscrive ciò
+  che è cambiato, e ciò che resta non perde le sue posizioni.
+- Là, se la riga del punto non c'è più, il punto va sulla prima riga. Qui
+  va sulla più vicina rimasta.
+
+Bottega resta dove le leggi sono teoremi. Qui sono test, come in Sinopia.
+
+* I pezzi
+
+Due file in =lisp/=, e la porta =spolvero.el=. =spolvero-lines= dipende da
+Sinopia; =spolvero-page= da lui. Solo funzioni su valori.
+
+** =spolvero-lines=: dalle righe che ci sono a quelle che ci devono essere
+
+#+begin_example
+Lines  = lista di stringhe, nessuna con un a capo dentro
+Script = lista di (keep . riga) | (drop . riga) | (put . riga)
+
+spolvero-lines-p      : valore → Bool
+spolvero-lines-text   : Lines → String              ; un a capo fra due, nessuno in fondo
+spolvero-lines-script : Lines × Lines → Script      ; tiene più righe che può
+spolvero-lines-edit   : Lines × Lines × [start] → Edit   ; l'edit di Sinopia
+spolvero-lines-most   : la tabella più grande che si riempie per sapere che cosa tenere
+#+end_example
+
+Due righe sono la stessa se sono =equal-including-properties=: una riga che
+cambia faccia e non testo è un'altra riga.
+
+Dove il testo cambia è scelto per il punto.
+
+- Righe messe dove non ce n'erano vanno /dopo la riga che le precede/,
+  non prima di quella che le segue: così un punto all'inizio della riga
+  seguente resta su di lei. Se non c'è una riga prima, vanno prima della
+  prima.
+- Righe messe al posto di altre prendono il loro posto: un punto che era
+  su quelle è all'inizio di queste.
+- Righe tolte lasciano il punto all'inizio della riga dopo, o in fondo a
+  quella prima se erano le ultime: dove =spolvero-page-rest= guarda.
+
+Leggi:
+
+- fedeltà: =(sinopia-edit-denote (edit a b) (text a))= è =(text b)=, con
+  le proprietà; anche da un altro =start=, e anche quando non si cerca
+  niente da tenere
+- è un edit: ciò che esce lo prende =sinopia-edit-p=; due sostituzioni che
+  si incontrerebbero sono una
+- niente da fare: l'edit è =sinopia-edit-none= se e solo se i due testi
+  sono lo stesso
+- lo script è di tutte e due: tenute e tolte sono le vecchie, tenute e
+  messe le nuove
+- ciò che resta è tenuto: di righe tutte diverse, quelle che restano nel
+  loro ordine sono quelle tenute
+- una riga messa è un inserimento, una riga tolta è una cancellazione:
+  della riga e del suo a capo, e di nient'altro
+- il punto (legge dell'effetto, in un buffer): applicato l'edit, il punto
+  è sulla sua riga, alla sua colonna, se la riga resta
+
+** =spolvero-page=: la pagina
+
+#+begin_example
+Tone   = (neutral) | (good) | (caution) | (bad) | (muted)
+Role   = (heading-line) | (header-line) | (row-line) | (detail-line) | (note-line)
+Span   = (span Tone testo)
+Action = (action tasto nome messaggio)
+Line   = (laid Role (Maybe id) (List Span) (List Action))
+Page   = (page (List Line) (List Action))        ; nessun id due volte
+
+spolvero-tone-…, spolvero-role-…                 : i costruttori delle due somme
+spolvero-span, -action, -line, -page             : i costruttori, e le schede
+spolvero-page-empty                              : la pagina senza niente
+spolvero-page-cards                              : le sei schede
+
+spolvero-line-id      : Line → id | nil
+spolvero-line-text    : Line → String
+spolvero-page-lines   : Page → List Line         ; chi non è una pagina è rifiutato
+spolvero-page-anywhere: Page → List Action
+spolvero-page-ids     : Page → List id
+spolvero-page-line    : Page × id → Line | nil
+
+spolvero-page-text    : Page → String
+spolvero-page-edit    : Page × Page × [paint] × [start] → Edit
+spolvero-page-sends   : Page × (id | nil) × tasto → Maybe messaggio
+spolvero-page-rest    : Page × Page × id → Maybe id
+#+end_example
+
+Un testo non ha a capo dentro. Un tasto è ciò che =key-valid-p= prende. Un
+messaggio è un valore qualunque. Una riga con un id è una su cui il punto
+può stare.
+
+=paint= fa di una riga la stringa che si scrive per lei: senza, è il suo
+testo; un guscio ne dà una che mette le facce e l'id. L'edit è sulle righe
+dipinte, quindi le azioni di una riga non contano: un tasto si cerca nella
+pagina, per l'id della riga, non nel testo del buffer.
+
+Dove resta il punto, se stava sulla riga =id=:
+
+1. se la pagina nuova ha quella riga, lì;
+2. se no, sulla più vicina che veniva dopo di lei e c'è ancora;
+3. se no, sulla più vicina che veniva prima;
+4. se non ne resta nessuna, sulla prima della pagina nuova;
+5. su nessuna solo se la pagina nuova non ne ha.
+
+«Seguire la riga o restare sul posto» non lo decide Spolvero. Se una riga
+che cambia sezione tiene il suo id, è la stessa riga e il punto la segue.
+Se l'id dice anche la sezione, la riga è andata via e il punto resta sul
+posto, sulla vicina.
+
+Leggi:
+
+- le schede: quelle di Sinopia (dentro, β, η, fuori) per le sei
+- il testo di una pagina è quello delle sue righe, una sotto l'altra
+- fedeltà dell'edit fra due pagine, col testo e come lo si dipinge
+- un tasto di una riga manda il messaggio della prima azione della riga
+  con quel tasto; dove la riga non dice niente, ciò che manda ovunque
+- il punto resta su una riga che c'è; sta su una riga della pagina nuova,
+  e su nessuna solo se non ce n'è; se la sua è andata via è sulla più
+  vicina rimasta, dopo e poi prima
+
+* Limiti
+
+- Le leggi sono test: valgono sui casi che i generatori danno. Per le
+  leggi che contano c'è un test che dice quali casi sono venuti.
+- Un caso il punto lo perde: righe messe /prima della prima riga/ del
+  buffer, con il punto all'inizio del buffer. Emacs lo lascia prima di
+  ciò che si inserisce lì. C'è un esempio nei test, dichiarato. Un guscio
+  lo rimette a posto per l'id.
+- Una riga che cambia si riscrive intera: il punto che c'era sopra va
+  al suo inizio, e la colonna è persa.
+- Per sapere che cosa tenere si riempie una tabella, vecchie per nuove,
+  delle sole righe che non sono in comune ai due capi. Oltre
+  =spolvero-lines-most= non si cerca: l'edit è giusto lo stesso, e più
+  grande.
+- Due righe uguali sono la stessa riga, ovunque stiano: quale delle due è
+  tenuta lo dice l'ordine. Con un guscio che scrive l'id sulla riga, le
+  righe con un id sono tutte diverse.
+- La pagina è piatta: non ha sezioni. La «riga sopra» è la più vicina
+  prima, non un genitore.
+- Di un messaggio non si chiede niente. Due azioni sono la stessa se sono
+  =equal=: un messaggio con una funzione dentro non si confronta bene.
+- Chi esce da una pagina con =spolvero-page-lines= la fa controllare
+  tutta, ogni volta.
+- Il buffer lo può toccare chiunque. Spolvero non lo impedisce e, da solo,
+  non se ne accorge: l'edit è giusto se nel buffer c'è la pagina vecchia.
+
+* Dopo
+
+Nell'ordine in cui serve.
+
+1. Il guscio: un modo per i buffer di un'applicazione; chi dipinge (il
+   tono dà la faccia, l'id sta sulla riga); un comando solo per tutti i
+   tasti, che chiede alla pagina che cosa mandano; il punto rimesso con
+   =spolvero-page-rest=; la pagina ridipinta quando Emacs sta per
+   mostrarla; se il buffer non è quello lasciato, riscritto intero.
+2. La forma dell'applicazione, da =affresco/app.bot=: il passo (modello e
+   ordini), =update=, =render=; un piano che finisce con un messaggio,
+   sopra =sinopia-steps= e =sinopia-effect-perform-later=.
+3. Guardare e premere senza tastiera: ciò che si vede come dato, un tasto
+   su una riga, una risposta. È ciò che Scalpello dà a un agente.
+4. Ciò che si ascolta: le sorgenti di Emacs, e il tempo.
+5. I componenti: una tabella con le sue colonne, le sezioni che si
+   aprono e si chiudono.
+6. Due applicazioni per provarlo: una pagina di stato, per il punto; un
+   Pong, per il tempo.
