@@ -66,6 +66,27 @@ resta, nel suo ordine, non viene toccata.
 per l'id della riga: se c'è ancora, lì; se no, sulla più vicina rimasta dopo di lei, o prima.
 Se una riga che si è spostata è la stessa riga lo dice chi dà gli id.
 
+**Si dice che cosa c'è sulla pagina, non dove.** Un'intestazione, una tabella, una sezione: le
+larghezze delle colonne le fa Spolvero, da ciò che arriva.
+
+```elisp
+(spolvero-layout-page
+ (spolvero-layout
+  (list (spolvero-block-section
+         (spolvero-item "unstaged" (list (spolvero-plain "Non in stage")) nil)
+         t                                ; aperta: lo ricorda il modello
+         (list (spolvero-block-table
+                (list (spolvero-plain "file") (spolvero-plain "stato"))
+                (list (spolvero-entry
+                       (spolvero-item "unstaged/foo.el"
+                                      (list (spolvero-plain "foo.el")
+                                            (spolvero-span (spolvero-tone-caution) "modificato"))
+                                      (list (spolvero-action "s" "stage" '(stage "foo.el"))))
+                       nil))
+                nil))))
+  nil))
+```
+
 **Un file solo tocca Emacs.** È il guscio, `spolvero-shell`: dà il buffer, scrive la pagina,
 fa di un tasto il messaggio che la pagina dice, esegue i comandi. Il resto sono funzioni su
 valori.
@@ -73,8 +94,9 @@ valori.
 ## Che cosa c'è, e che cosa no
 
 C'è ciò che serve per scrivere un'applicazione: il modello, i messaggi, i comandi, la pagina,
-i tasti, il punto. Non c'è ancora ciò che si ascolta (il tempo, un processo che parla), né i
-componenti (tabelle, sezioni). Il disegno, con le firme, le leggi e i limiti, è in
+i tasti, il punto, e i componenti con cui comporla (tabelle con le loro colonne, sezioni che si
+aprono e si chiudono). Ciò che fallisce è detto, e non ferma niente. Non c'è ancora ciò che si
+ascolta: il tempo, un processo che parla. Il disegno, con le firme, le leggi e i limiti, è in
 [docs/design.org](docs/design.org).
 
 La forma e le parole della pagina sono quelle di

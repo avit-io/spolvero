@@ -10,6 +10,7 @@
 ;;
 ;; - `spolvero-lines': from the lines that are there to the lines that should be, an edit
 ;; - `spolvero-page': the page as a value: what is seen, what a key sends, where the point rests
+;; - `spolvero-layout': the components: what is on a page, and not where
 ;; - `spolvero-app': an application as a value: a model, its messages, how they change it
 ;; - `spolvero-shell': the one place where an application touches Emacs
 
@@ -17,6 +18,7 @@
 
 (require 'spolvero-lines)
 (require 'spolvero-page)
+(require 'spolvero-layout)
 (require 'spolvero-app)
 (require 'spolvero-shell)
 
