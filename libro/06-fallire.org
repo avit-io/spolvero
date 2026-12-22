@@ -1,0 +1,97 @@
+#+title: Ciò che fallisce
+#+property: header-args:emacs-lisp :results value verbatim :lexical yes
+
+#+begin_src emacs-lisp :results silent
+(require 'spolvero)
+#+end_src
+
+* Un =update= può sbagliare
+
+=:update= è codice tuo, e può sbagliare: segnalare un errore, o dare
+qualcosa che non è un passo. In un buffer che resta aperto per ore, un
+errore non deve portarsi via il resto.
+
+#+begin_src emacs-lisp :results silent
+(defconst divide
+  (spolvero-app
+   :init (spolvero-step 60)
+   :update (lambda (per n) (spolvero-step (/ n per)))
+   :view (lambda (n)
+           (spolvero-page
+            (list (spolvero-line (spolvero-role-note-line) nil
+                                 (list (spolvero-plain (format "%d" n)))
+                                 nil))
+            nil))))
+#+end_src
+
+Il messaggio è un numero, e il modello si divide per lui. Dividere per
+zero segnala un errore.
+
+* Un messaggio che fallisce non è arrivato
+
+Un /messaggio che fallisce/ lascia il modello com'era, e il suo passo ha
+un ordine solo: dire il messaggio, e il perché.
+
+#+begin_src emacs-lisp
+(spolvero-app-take divide 60 0)
+#+end_src
+
+#+RESULTS:
+: (step 60 ((say "0 failed: Arithmetic error")))
+
+Lo stesso vale per un =update= che dà ciò che non è un passo:
+
+#+begin_src emacs-lisp
+(spolvero-app-take (spolvero-app :init (spolvero-step 0)
+                                 :update (lambda (_ n) (1+ n)))
+                   0 'avanti)
+#+end_src
+
+#+RESULTS:
+: (step 0 ((say "avanti failed: Wrong type argument: spolvero-step, 1")))
+
+I messaggi dopo di lui sono presi come se non fosse venuto:
+
+#+begin_src emacs-lisp
+(list (spolvero-step-model (spolvero-app-run divide '(2 0 3)))
+      (spolvero-step-model (spolvero-app-run divide '(2 3))))
+#+end_src
+
+#+RESULTS:
+: (10 10)
+
+È detto senza buffer, da =spolvero-app-run=: nel buffer succede la
+stessa cosa, perché il guscio non ha un caso suo. Esegue l'ordine, che è
+dire.
+
+* Chi cerca l'errore lo trova
+
+Con =debug-on-error= acceso niente è preso: l'errore arriva al debugger
+dove succede, con la sua traccia. È così anche dentro i test di ERT, che
+lo accende: chi prova un'applicazione che fallisce lo spegne intorno a
+ciò che fa.
+
+* Una =view= che fallisce
+
+Se è =:view= a segnalare un errore, o a dare ciò che non è una pagina,
+il guscio lo dice e lascia la pagina di prima. Il modello è quello nuovo
+lo stesso: un messaggio che lo rende di nuovo mostrabile lo mostra.
+
+Un ordine che non si può eseguire è detto, e quelli dopo si eseguono.
+
+* Ciò che non è preso
+
+Un inizio che non è un passo: =spolvero-open= lo rifiuta, perché non c'è
+niente da tenere.
+
+#+begin_src emacs-lisp
+(condition-case errore
+    (spolvero-app-run (spolvero-app :init 0) nil)
+  (error errore))
+#+end_src
+
+#+RESULTS:
+: (wrong-type-argument spolvero-step 0)
+
+E un piano che fallisce dopo essere partito: lo dice Emacs, come errore
+del processo, e non manda nessun messaggio.

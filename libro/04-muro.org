@@ -1,0 +1,174 @@
+#+title: Solo ciò che cambia
+#+property: header-args:emacs-lisp :results value verbatim :lexical yes
+
+#+begin_src emacs-lisp :results silent
+(require 'spolvero)
+#+end_src
+
+* Che cosa si perde a cancellare
+
+Il modo corto di mostrare una pagina nuova è cancellare il buffer e
+riscriverlo. Ma nel testo Emacs tiene delle cose: il cursore, il cursore
+di ogni altra finestra che mostra quel buffer, da dove comincia ogni
+finestra, i marker di chi ne ha messo uno. Sono posizioni, e una
+posizione in un testo cancellato è l'inizio del buffer.
+
+Qui il buffer si riscrive per ciò che è cambiato, e per nient'altro.
+
+* Dalle righe che ci sono a quelle che ci devono essere
+
+Il testo è righe. Date quelle che ci sono e quelle che ci devono essere,
+esce un /edit/ di Sinopia: un valore, che non ha ancora cambiato niente.
+
+#+begin_src emacs-lisp
+(spolvero-lines-edit '("uno" "tre") '("uno" "due" "tre"))
+#+end_src
+
+#+RESULTS:
+: ((4 4 "
+: due"))
+
+Una sostituzione sola: alla posizione 4, dopo =uno=, entra un a capo e
+=due=. Le altre due righe non sono toccate. Che cosa /vuol dire/ lo dice
+Sinopia, da stringa a stringa:
+
+#+begin_src emacs-lisp
+(sinopia-edit-denote
+ (spolvero-lines-edit '("uno" "tre") '("uno" "due" "tre"))
+ "uno\ntre")
+#+end_src
+
+#+RESULTS:
+: "uno
+: due
+: tre"
+
+Quali righe restano lo dice lo /script/: ne tiene più che può,
+nell'ordine che hanno in tutte e due.
+
+#+begin_src emacs-lisp
+(spolvero-lines-script '("a" "b" "c" "d") '("a" "c" "x" "d"))
+#+end_src
+
+#+RESULTS:
+: ((keep . "a") (drop . "b") (keep . "c") (put . "x") (keep . "d"))
+
+* Scelto per il cursore
+
+Le righe nuove si potrebbero inserire in due posti: in fondo alla riga
+prima, o in testa alla riga dopo. Il testo che esce è lo stesso. Ma se
+il cursore è all'inizio della riga dopo, nel secondo modo resta sopra
+ciò che è stato inserito, sulla riga sbagliata. Per questo vanno sempre
+in fondo alla riga prima:
+
+#+begin_src emacs-lisp
+(with-temp-buffer
+  (insert "uno\ntre")
+  (goto-char 5)                         ; all'inizio di «tre»
+  (sinopia-edit-apply
+   (spolvero-lines-edit '("uno" "tre") '("uno" "due" "tre")))
+  (list (buffer-string)
+        (buffer-substring (line-beginning-position) (line-end-position))))
+#+end_src
+
+#+RESULTS:
+: ("uno
+: due
+: tre" "tre")
+
+Una riga che cambia prende il posto di quella di prima, e il cursore che
+c'era sopra è al suo inizio. Una riga che va via lascia il cursore
+all'inizio di quella dopo.
+
+Resta un caso: righe messe /prima della prima/, col cursore all'inizio
+del buffer. Emacs lo lascia sopra ciò che si inserisce lì:
+
+#+begin_src emacs-lisp
+(with-temp-buffer
+  (insert "uno\ndue")
+  (goto-char 1)
+  (sinopia-edit-apply
+   (spolvero-lines-edit '("uno" "due") '("zero" "uno" "due")))
+  (buffer-substring (line-beginning-position) (line-end-position)))
+#+end_src
+
+#+RESULTS:
+: "zero"
+
+Il guscio lo rimette a posto, per l'id della riga.
+
+* Dove resta il cursore
+
+Il cursore non è nel modello. È di Emacs, come muoverlo: =C-n=, =C-s=,
+tutto ciò che sposta un cursore continua a spostarlo. Ciò che la pagina
+dice è solo /su quale riga resta/ quando la pagina cambia, e lo dice per
+gli id.
+
+#+begin_src emacs-lisp :results silent
+(defun righe (&rest ids)
+  "Una pagina con una riga per ognuno di IDS."
+  (spolvero-page
+   (seq-map (lambda (id)
+              (spolvero-line (spolvero-role-row-line) (list id)
+                             (list (spolvero-plain id)) nil))
+            ids)
+   nil))
+#+end_src
+
+Se la riga c'è ancora, lì. Se è andata via, sulla più vicina che veniva
+dopo di lei e c'è ancora; se no, sulla più vicina prima.
+
+#+begin_src emacs-lisp
+(list (spolvero-page-rest (righe "a" "b" "c") (righe "a" "b" "c" "d") "b")
+      (spolvero-page-rest (righe "a" "b" "c") (righe "a" "c") "b")
+      (spolvero-page-rest (righe "a" "b" "c") (righe "a" "b") "c"))
+#+end_src
+
+#+RESULTS:
+: (("b") ("c") ("b"))
+
+Con una riga che va via e il cursore sulla successiva, si preme lo
+stesso tasto tre volte di fila e si lavorano tre righe.
+
+* Seguire la riga, o restare sul posto
+
+Un file passa da una sezione all'altra. Il cursore lo segue, o resta
+dov'era? Spolvero non lo decide: lo dice chi dà gli id.
+
+Se la riga tiene il suo id, è la stessa riga che si è spostata, e il
+cursore la segue:
+
+#+begin_src emacs-lisp
+(spolvero-page-rest (righe "foo" "bar" "baz")
+                    (righe "foo" "baz" "bar")
+                    "bar")
+#+end_src
+
+#+RESULTS:
+: ("bar")
+
+Se l'id dice anche la sezione, la riga di prima è andata via, e il
+cursore resta sul posto, sulla vicina:
+
+#+begin_src emacs-lisp
+(spolvero-page-rest
+ (righe "fuori/foo" "fuori/bar" "fuori/baz" "dentro/qux")
+ (righe "fuori/foo" "fuori/baz" "dentro/qux" "dentro/bar")
+ "fuori/bar")
+#+end_src
+
+#+RESULTS:
+: ("fuori/baz")
+
+Lo stesso id, la stessa riga. È l'unica cosa che Spolvero sa di ciò che
+mostri.
+
+* Nel buffer
+
+Il guscio fa le due cose una dopo l'altra: applica l'edit, e poi mette
+ogni cursore, quello del buffer e quello di ogni finestra, dove la
+pagina dice, se non c'è già.
+
+Chiunque può scrivere in un buffer. Se qualcun altro l'ha fatto, il
+guscio se ne accorge, perché il testo non è quello che ha lasciato, e lo
+riscrive intero. Con =g= lo si chiede a mano.

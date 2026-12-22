@@ -12,6 +12,9 @@ porta la pagina toccando solo ciò che è cambiato.
 È scritto in Emacs Lisp sopra [Sinopia](https://github.com/avit-io/sinopia), e le sue leggi
 sono test.
 
+**Il libro:** <https://avit-io.github.io/spolvero/> (in `libro/`, `make site`): sei capitoli
+brevi, con gli esempi valutati.
+
 ```elisp
 (require 'spolvero)
 
@@ -120,6 +123,10 @@ Senza Nix bastano `lisp/` e il `lisp/` di Sinopia nel `load-path`.
 
 `make test` e `make compile`, con un clone di Sinopia accanto (o `SINOPIA=…`); oppure
 `nix flake check`.
+
+Sotto ogni esempio del libro c'è ciò che Emacs ha risposto. `make libro` li valuta di nuovo e
+riscrive le risposte, e un test dice se non sono più quelle. `make site` fa il sito in
+`_build/spolvero`, con un clone di [Ocra](https://github.com/avit-io/ocra) accanto.
 
 Le skill per chi ci lavora sono in `.agents/skills`: `law-first` e `refactoring` vengono da
 Sinopia, con [Taccuino](https://github.com/avit-io/taccuino). `nix run .#skills` le riscrive

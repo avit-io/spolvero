@@ -1,0 +1,199 @@
+#+title: Dire che cosa, non dove
+#+nav: I componenti
+#+property: header-args:emacs-lisp :lexical yes
+
+#+begin_src emacs-lisp :results silent
+(require 'spolvero)
+#+end_src
+
+* Una pagina ha dentro ogni spazio
+
+Una pagina è righe già composte. Chi scrivesse pagine conterebbe gli
+spazi a mano, per incolonnare, e li riconterebbe quando dal mondo arriva
+un nome più lungo.
+
+Con i /componenti/ un'applicazione dice che cosa c'è sulla sua pagina. Dove
+va lo dice il layout, una volta per tutte.
+
+* Una tabella
+
+Una /voce/ è una riga di celle con un id, e le azioni che valgono lì. Una
+cella è un tratto: ha il suo tono.
+
+#+begin_src emacs-lisp :results silent
+(defun servizio (nome stato perche)
+  "La voce di un servizio."
+  (spolvero-entry
+   (spolvero-item nome
+                  (list (spolvero-plain nome)
+                        (spolvero-span (if (equal stato "bene")
+                                           (spolvero-tone-good)
+                                         (spolvero-tone-bad))
+                                       stato)
+                        (spolvero-plain perche))
+                  nil)
+   (list (spolvero-item (concat nome "/1")
+                        (list (spolvero-plain "richieste")
+                              (spolvero-plain "120/s"))
+                        nil)
+         (spolvero-item (concat nome "/2")
+                        (list (spolvero-plain "errori")
+                              (spolvero-plain "0.2%"))
+                        nil))))
+
+(defun servizi (aperta)
+  "Il layout di due servizi, con la voce APERTA aperta."
+  (spolvero-layout
+   (list (spolvero-block-heading (spolvero-plain "Servizi"))
+         (spolvero-block-table
+          (list (spolvero-span (spolvero-tone-muted) "servizio")
+                (spolvero-span (spolvero-tone-muted) "stato")
+                (spolvero-span (spolvero-tone-muted) "perché"))
+          (list (servizio "api" "bene" "tutto a posto")
+                (servizio "checkout-80@kubernetes" "male" "errori"))
+          aperta))
+   nil))
+#+end_src
+
+Nessuna larghezza, nessuno spazio contato. =spolvero-layout-page= ne fa
+una pagina:
+
+#+begin_src emacs-lisp :results output
+(princ (spolvero-page-text (spolvero-layout-page (servizi nil))))
+#+end_src
+
+#+RESULTS:
+: Servizi
+: servizio                stato  perché
+: api                     bene   tutto a posto
+: checkout-80@kubernetes  male   errori
+
+Una colonna è larga quanto la sua cella più larga, i nomi delle colonne
+compresi. Il nome lungo allarga la colonna per tutte le righe: niente è
+tagliato, e niente finisce addosso al vicino.
+
+* La voce aperta
+
+Sotto una voce ci sono i suoi /dettagli/, che si vedono quando è quella
+aperta. Sono una piccola tabella loro, rientrata.
+
+#+begin_src emacs-lisp :results output
+(princ (spolvero-page-text (spolvero-layout-page (servizi '("api")))))
+#+end_src
+
+#+RESULTS:
+: Servizi
+: servizio                stato  perché
+: api                     bene   tutto a posto
+:     richieste  120/s
+:     errori     0.2%
+: checkout-80@kubernetes  male   errori
+
+Quale voce è aperta lo ricorda l'applicazione, nel suo modello: un
+componente non ha uno stato suo. Chiederne una la apre, richiederla la
+chiude, chiederne un'altra chiude la prima.
+
+#+begin_src emacs-lisp :results value verbatim
+(list (spolvero-layout-toggle "api" nil)
+      (spolvero-layout-toggle "api" '("api"))
+      (spolvero-layout-toggle "checkout" '("api")))
+#+end_src
+
+#+RESULTS:
+: (("api") nil ("checkout"))
+
+* Una sezione
+
+Una /sezione/ è una riga su cui il cursore può stare e, sotto, se è
+aperta, altri componenti. Può stare dentro un'altra sezione.
+
+#+begin_src emacs-lisp :results silent
+(defun sezione (id titolo file aperte)
+  "La sezione ID, con una riga per ognuno dei FILE se è fra le APERTE."
+  (let ((tasti (list (spolvero-action "TAB" "apri o chiudi" (list 'piega id))))
+        (quanti (format "(%d)" (length file))))
+    (spolvero-block-section
+     (spolvero-item id
+                    (list (spolvero-plain titolo)
+                          (spolvero-span (spolvero-tone-muted) quanti))
+                    tasti)
+     (member id aperte)
+     (list (spolvero-block-table
+            nil
+            (seq-map (lambda (nome)
+                       (spolvero-entry
+                        (spolvero-item (concat id "/" nome)
+                                       (list (spolvero-plain (concat "  " nome)))
+                                       tasti)
+                        nil))
+                     file)
+            nil)))))
+
+(defun stato (aperte)
+  "Il layout di due sezioni, di cui sono aperte le APERTE."
+  (spolvero-layout
+   (list (sezione "fuori" "Non in stage" '("foo.el" "bar.el") aperte)
+         (sezione "dentro" "In stage" '("qux.el") aperte))
+   nil))
+#+end_src
+
+#+begin_src emacs-lisp :results output
+(princ (spolvero-page-text
+        (spolvero-layout-page (stato '("fuori" "dentro")))))
+#+end_src
+
+#+RESULTS:
+: Non in stage  (2)
+:   foo.el
+:   bar.el
+: In stage  (1)
+:   qux.el
+
+#+begin_src emacs-lisp :results output
+(princ (spolvero-page-text (spolvero-layout-page (stato '("dentro")))))
+#+end_src
+
+#+RESULTS:
+: Non in stage  (2)
+: In stage  (1)
+:   qux.el
+
+Quali sezioni sono aperte lo ricorda il modello, e ce ne può essere più
+d'una:
+
+#+begin_src emacs-lisp :results value verbatim
+(list (spolvero-layout-toggled "fuori" '("fuori" "dentro"))
+      (spolvero-layout-toggled "fuori" '("dentro")))
+#+end_src
+
+#+RESULTS:
+: (("dentro") ("fuori" "dentro"))
+
+* Il cursore, quando una sezione si chiude
+
+Chi chiude una sezione stando su una delle sue righe stava guardando
+quella sezione. La pagina, da sola, direbbe un'altra cosa: la riga è
+andata via, e la più vicina rimasta dopo di lei è la sezione successiva.
+
+#+begin_src emacs-lisp :results value verbatim
+(spolvero-page-rest (spolvero-layout-page (stato '("fuori" "dentro")))
+                    (spolvero-layout-page (stato '("dentro")))
+                    "fuori/bar.el")
+#+end_src
+
+#+RESULTS:
+: ("dentro")
+
+Qui l'applicazione lo sa meglio della pagina, e lo dice: il passo che
+chiude la sezione porta l'ordine =rest=, con l'id della riga su cui il
+cursore deve restare.
+
+#+begin_src emacs-lisp :results value verbatim
+(spolvero-step '("dentro") (spolvero-order-rest "fuori"))
+#+end_src
+
+#+RESULTS:
+: (step ("dentro") ((rest "fuori")))
+
+Gli id e questo ordine sono le due voci che un'applicazione ha sul
+cursore. Non ce n'è una terza.
