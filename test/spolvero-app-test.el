@@ -20,6 +20,26 @@
 (require 'sinopia-steps)
 (require 'spolvero)
 
+(defmacro spolvero-app-test--undebugged (&rest body)
+  "BODY as it goes for a person who is not looking for an error.
+ERT sets `debug-on-error', and then what fails is not caught: see
+`spolvero-app-take'.  No `should' goes in BODY: ERT needs the variable to see one
+that fails, and without it the whole run is aborted."
+  (declare (indent 0))
+  `(let ((debug-on-error nil)) ,@body))
+
+(defmacro spolvero-app-test--saying (said &rest body)
+  "BODY, undebugged, with what `message' says pushed on the variable SAID.
+An error that gets out of BODY is pushed there too, as (signaled CONDITION): it
+gives nil then, and the `should' after it says what happened."
+  (declare (indent 1))
+  `(cl-letf (((symbol-function 'message)
+              (lambda (format &rest arguments) (push (apply #'format format arguments) ,said))))
+     (spolvero-app-test--undebugged
+       (condition-case condition
+           (progn ,@body)
+         (error (push (list 'signaled condition) ,said) nil)))))
+
 ;;;; A counter
 
 (sinopia-defdata spolvero-app-test-count
@@ -78,7 +98,9 @@
 (sinopia-defdata spolvero-app-test-rows
   (put id text place)                   ; a new row at PLACE, or a new text for the row ID
   (drop id)
-  (turn))                               ; the rows, the last first
+  (turn)                                ; the rows, the last first
+  (fail)                                ; its update signals an error
+  (stray))                              ; its update gives what is no step
 
 (defun spolvero-app-test--rows-update (message rows)
   "ROWS, an alist from ids to texts, after MESSAGE: a step."
@@ -91,7 +113,9 @@
                        (append (seq-take rows place) (list (cons id text)) (nthcdr place rows))))))
                 (lambda (id)
                   (spolvero-step (seq-remove (lambda (row) (equal (car row) id)) rows)))
-                (lambda () (spolvero-step (reverse rows)))))
+                (lambda () (spolvero-step (reverse rows)))
+                (lambda () (error "The rows are %d, and this fails" (length rows)))
+                (lambda () (length rows))))
 
 (defun spolvero-app-test--rows-view (rows)
   "The page of ROWS: a heading that counts them, and a line for each."
@@ -122,7 +146,13 @@
                                                      (sinopia-gen-nat))))
            (sinopia-gen-map #'spolvero-app-test-rows-drop id)
            (sinopia-gen-map #'spolvero-app-test-rows-drop id)
-           (sinopia-gen-element (list (spolvero-app-test-rows-turn)))))))
+           (sinopia-gen-element (list (spolvero-app-test-rows-turn)))
+           (sinopia-gen-element (list (spolvero-app-test-rows-fail)
+                                      (spolvero-app-test-rows-stray)))))))
+
+(defun spolvero-app-test--fails-p (message)
+  "Whether MESSAGE is one of the rows that fails."
+  (and (member message (list (spolvero-app-test-rows-fail) (spolvero-app-test-rows-stray))) t))
 
 ;;;; The application: the cards
 
@@ -191,13 +221,69 @@
                                                         (list (spolvero-app-test-count-less))))))
                  "Count\n-1")))
 
-(ert-deftest spolvero-app-refuses-what-is-no-step-and-no-page ()
-  "An update that gives no step, and a view that gives no page, are refused as `car' refuses a number."
+;;;; The application: a message that fails
+
+(defconst spolvero-app-test--take-fails
+  (sinopia-law 'spolvero-app-take-of-a-message-that-fails-leaves-the-model
+               "A message whose update signals an error, or gives no step, leaves the model and says so."
+               (list (sinopia-gen-list (spolvero-app-test--gen-rows-message))
+                     (sinopia-gen-element (list (spolvero-app-test-rows-fail)
+                                                (spolvero-app-test-rows-stray))))
+               (lambda (messages failing)
+                 (spolvero-app-test--undebugged
+                   (let ((model (spolvero-step-model
+                                 (spolvero-app-run spolvero-app-test--rows messages))))
+                     (pcase (spolvero-app-take spolvero-app-test--rows model failing)
+                       (`(step ,left ((say ,text)))
+                        (and (equal left model)
+                             (string-search (format "%S" failing) text)
+                             t))))))))
+
+(sinopia-law-ert spolvero-app-test--take-fails)
+
+(defconst spolvero-app-test--run-goes-on
+  (sinopia-law 'spolvero-app-run-goes-on-after-a-message-that-fails
+               "The messages after one that fails are taken as if it had not come."
+               (list (sinopia-gen-list (spolvero-app-test--gen-rows-message)))
+               (lambda (messages)
+                 (spolvero-app-test--undebugged
+                   (equal (spolvero-step-model
+                           (spolvero-app-run spolvero-app-test--rows messages))
+                          (spolvero-step-model
+                           (spolvero-app-run spolvero-app-test--rows
+                                             (seq-remove #'spolvero-app-test--fails-p messages))))))))
+
+(sinopia-law-ert spolvero-app-test--run-goes-on)
+
+(ert-deftest spolvero-app-run-meets-messages-that-fail ()
+  "The laws of the rows meet rows of messages with one that fails among others."
+  (let ((tally (sinopia-law-tally
+                spolvero-app-test--run-goes-on
+                (lambda (messages)
+                  (list (cond ((not (seq-some #'spolvero-app-test--fails-p messages)) 'none-fails)
+                              ((seq-every-p #'spolvero-app-test--fails-p messages) 'all-fail)
+                              (t 'some-fail)))))))
+    (should (<= 30 (alist-get 'some-fail tally 0)))
+    (should (<= 10 (alist-get 'none-fails tally 0)))))
+
+(ert-deftest spolvero-app-take-says-what-failed-and-why ()
+  "Examples: what is said has the message and the reason, as Emacs says it."
+  (let ((take (lambda (model message)
+                (spolvero-app-test--undebugged
+                  (spolvero-app-take spolvero-app-test--rows model message)))))
+    (should (equal (funcall take '(("a" . "one")) (spolvero-app-test-rows-fail))
+                   (spolvero-step '(("a" . "one"))
+                                  (spolvero-order-say
+                                   "(fail) failed: The rows are 1, and this fails"))))
+    (should (equal (funcall take nil (spolvero-app-test-rows-stray))
+                   (spolvero-step nil (spolvero-order-say
+                                       "(stray) failed: Wrong type argument: spolvero-step, 0"))))))
+
+(ert-deftest spolvero-app-refuses-what-is-no-page-and-no-start ()
+  "A view that gives no page, and a start that is no step, are refused as `car' refuses a number."
   (let ((app (spolvero-app :init (spolvero-step 0)
                            :update (lambda (_ n) (1+ n))
                            :view (lambda (n) (format "%d" n)))))
-    (should (equal (should-error (spolvero-app-take app 0 '(more)))
-                   '(wrong-type-argument spolvero-step 1)))
     (should (equal (should-error (spolvero-app-page app 0))
                    '(wrong-type-argument spolvero-page "0")))
     (should (equal (should-error (spolvero-app-run (spolvero-app :init 0 :update #'ignore
@@ -231,7 +317,7 @@
   (let ((buffer (spolvero-shell-start (generate-new-buffer-name " spolvero-app-test") app)))
     (unwind-protect
         ;; What the application says is said in the echo area: not here, a hundred times.
-        (let ((inhibit-message t))
+        (let ((inhibit-message t) (debug-on-error nil))
           (seq-do (lambda (message) (spolvero-shell-send buffer message)) messages)
           (list (with-current-buffer buffer (buffer-substring-no-properties (point-min) (point-max)))
                 (spolvero-shell-model buffer)))
@@ -239,8 +325,9 @@
 
 (defun spolvero-app-test--said (app messages)
   "What APP says of MESSAGES, with no buffer: (TEXT MODEL)."
-  (let ((model (spolvero-step-model (spolvero-app-run app messages))))
-    (list (spolvero-page-text (spolvero-app-page app model)) model)))
+  (spolvero-app-test--undebugged
+    (let ((model (spolvero-step-model (spolvero-app-run app messages))))
+      (list (spolvero-page-text (spolvero-app-page app model)) model))))
 
 (defconst spolvero-app-test--shell-faithful
   (sinopia-law 'spolvero-shell-shows-what-the-application-says
@@ -270,7 +357,7 @@
                 (let ((buffer (spolvero-shell-start (generate-new-buffer-name " spolvero-app-test")
                                                     spolvero-app-test--rows)))
                   (unwind-protect
-                      (progn
+                      (let ((inhibit-message t) (debug-on-error nil))
                         (seq-do (lambda (message) (spolvero-shell-send buffer message)) messages)
                         (with-current-buffer buffer
                           (let ((inhibit-read-only t))
@@ -408,7 +495,8 @@ column, if its line is one of those the edit keeps."
                            (goto-char (point-min))
                            (forward-line (1+ (% row 3)))
                            (forward-char (min column (- (line-end-position) (point)))))
-                         (null (spolvero-app-test--rests buffer messages)))
+                         (let ((inhibit-message t) (debug-on-error nil))
+                           (null (spolvero-app-test--rests buffer messages))))
                      (kill-buffer buffer))))))
 
 (sinopia-law-ert spolvero-app-test--shell-point)
@@ -546,6 +634,64 @@ it: its message is taken in after the other orders of that step, not among them.
           (should (equal asked '("name? ")))
           (should (equal (spolvero-shell-model buffer) '(named (ok "Giotto")))))
       (kill-buffer buffer))))
+
+(ert-deftest spolvero-shell-goes-on-after-a-message-that-fails ()
+  "An example: a message that fails is said, and those that wait behind it are taken in."
+  (let ((buffer (spolvero-shell-start (generate-new-buffer-name " spolvero-app-test")
+                                      spolvero-app-test--rows))
+        (said nil))
+    (unwind-protect
+        (progn
+          (spolvero-app-test--saying said
+            (spolvero-shell-send buffer (spolvero-app-test-rows-fail))
+            (spolvero-shell-send buffer (spolvero-app-test-rows-drop "a")))
+          (should (equal said '("(fail) failed: The rows are 3, and this fails")))
+          (should (equal (with-current-buffer buffer
+                           (buffer-substring-no-properties (point-min) (point-max)))
+                         "Rows (2)\ntwo\nthree")))
+      (kill-buffer buffer))))
+
+(ert-deftest spolvero-shell-keeps-the-page-when-the-view-fails ()
+  "An example: a model that cannot be shown leaves the page of before, and it is said.
+The model is the new one: a message that makes it one that can be shown shows it."
+  (let* ((app (spolvero-app :init (spolvero-step 1)
+                            :update (lambda (message _) (spolvero-step message))
+                            :view (lambda (n)
+                                    (spolvero-page
+                                     (list (spolvero-line (spolvero-role-note-line) nil
+                                                          (list (spolvero-span (spolvero-tone-neutral)
+                                                                               (format "%d" (/ 6 n))))
+                                                          nil))
+                                     nil))))
+         (buffer (spolvero-shell-start (generate-new-buffer-name " spolvero-app-test") app))
+         (said nil)
+         (text (lambda () (with-current-buffer buffer
+                            (buffer-substring-no-properties (point-min) (point-max))))))
+    (unwind-protect
+        (progn
+          (should (equal (funcall text) "6"))
+          (spolvero-app-test--saying said (spolvero-shell-send buffer 0))
+          (should (equal (spolvero-shell-model buffer) 0))
+          (should (equal (funcall text) "6"))
+          (should (equal said '("The page failed: Arithmetic error")))
+          (spolvero-app-test--saying said (spolvero-shell-send buffer 3))
+          (should (equal (funcall text) "2")))
+      (kill-buffer buffer))))
+
+(ert-deftest spolvero-shell-carries-out-the-orders-after-one-that-fails ()
+  "An example: an order that cannot be carried out is said, and the others are carried out."
+  (let* ((app (spolvero-app
+               :init (spolvero-step 0
+                                    (spolvero-order-perform (lambda (_) (error "No plan")))
+                                    (spolvero-order-say "after"))
+               :update (lambda (_ n) (spolvero-step n))
+               :view (lambda (_) spolvero-page-empty)))
+         (said nil)
+         (buffer (spolvero-app-test--saying said
+                   (spolvero-shell-start (generate-new-buffer-name " spolvero-app-test") app))))
+    (unwind-protect
+        (should (equal (reverse said) '("An order failed: No plan" "after")))
+      (when buffer (kill-buffer buffer)))))
 
 (ert-deftest spolvero-shell-says-a-word ()
   "An example: what an order says is said by `message'."

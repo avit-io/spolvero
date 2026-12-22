@@ -22,6 +22,10 @@
 ;; messages, with no buffer and no world: an application is tested on values, and a row of
 ;; messages played again gives the same.  The one place that touches Emacs is the shell,
 ;; `spolvero-shell'.
+;;
+;; An update is code of whoever writes the application, and may fail: signal an error, or
+;; give what is no step.  A message that fails leaves the model as it was and is said: it does
+;; not stop the application, and the messages after it are taken as if it had not come.
 
 ;;; Code:
 
@@ -90,10 +94,18 @@ gives the step after.  VIEW takes the model and gives its page."
 
 (defun spolvero-app-take (app model message)
   "The step of APP that MESSAGE makes of MODEL.
-An update that gives no step is refused: (wrong-type-argument spolvero-step IT)."
-  (let ((step (funcall (spolvero-app-update app) message model)))
-    (spolvero-step-model step)
-    step))
+A message fails if its update signals an error, or gives what is no step.  Then
+the step leaves MODEL as it was, and its one order says the message and why: a
+message that fails is one that did not come, and it is said.
+With `debug-on-error' the error is not caught: who looks for it finds it where
+it happens."
+  (condition-case-unless-debug condition
+      (let ((step (funcall (spolvero-app-update app) message model)))
+        (spolvero-step-model step)
+        step)
+    (error (spolvero-step model
+                          (spolvero-order-say
+                           (format "%S failed: %s" message (error-message-string condition)))))))
 
 (defun spolvero-app-run (app messages &optional from)
   "The step APP is left at by MESSAGES, taken in order from the step FROM.

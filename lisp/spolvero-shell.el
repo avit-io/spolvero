@@ -26,6 +26,10 @@
 ;; A command is a plan of Sinopia, done by `sinopia-effect-perform-later': Emacs is free while
 ;; it runs, and killing the buffer stops it.  What a plan says is said in the echo area; a
 ;; person it asks answers in the minibuffer.
+;;
+;; What fails is said, and nothing stops: a message whose update fails (`spolvero-app-take'), a
+;; view that gives no page, an order that cannot be carried out.  The messages that wait are
+;; taken in all the same.
 
 ;;; Code:
 
@@ -197,10 +201,19 @@ left the page is described once, and written."
                         spolvero-shell--model (spolvero-step-model step))
                   (seq-do (lambda (order) (spolvero-shell--carry-out buffer order))
                           (spolvero-step-orders step))))
-              (spolvero-shell--write
-               (spolvero-app-page spolvero-shell--app spolvero-shell--model)))
+              (spolvero-shell--describe))
           (setq spolvero-shell--taking nil
                 spolvero-shell--waiting nil))))))
+
+(defun spolvero-shell--describe ()
+  "Write the page the application of this buffer shows of its model.
+A view that signals an error, or gives what is no page, is said, and the page
+of before stays: the model is the new one all the same."
+  (pcase (condition-case-unless-debug condition
+             (list (spolvero-app-page spolvero-shell--app spolvero-shell--model))
+           (error (message "The page failed: %s" (error-message-string condition))
+                  nil))
+    (`(,page) (spolvero-shell--write page))))
 
 (defun spolvero-shell-send (buffer message)
   "Bring MESSAGE to the application of BUFFER.
@@ -214,10 +227,13 @@ done."
 
 (defun spolvero-shell--carry-out (buffer order)
   "Carry out ORDER for the application of BUFFER.
-It is a command to perform, or a word to say."
-  (sinopia-case spolvero-order order
-                (lambda (steps) (spolvero-shell--perform buffer steps))
-                (lambda (text) (message "%s" text))))
+It is a command to perform, or a word to say.  One that cannot be carried out
+is said, and does not stop those after it."
+  (condition-case-unless-debug condition
+      (sinopia-case spolvero-order order
+                    (lambda (steps) (spolvero-shell--perform buffer steps))
+                    (lambda (text) (message "%s" text)))
+    (error (message "An order failed: %s" (error-message-string condition)))))
 
 (defun spolvero-shell--perform (buffer steps)
   "Do the command STEPS for BUFFER, without waiting.
@@ -263,6 +279,7 @@ there is (err no-person)."
 KEY is as Emacs writes it, \"s\" or \"C-c C-c\".  It is what a person does by
 pressing it; a key that sends nothing there is a `user-error'."
   (unless spolvero-shell--app (user-error "This buffer has no application"))
+  (unless spolvero-shell--page (user-error "This buffer shows no page yet"))
   ;; What a key sends is said by the line the point is on: the text has to be ours.
   (unless (spolvero-shell--ours-p) (spolvero-shell--write spolvero-shell--page))
   (pcase (spolvero-page-sends spolvero-shell--page (spolvero-shell-id-at-point) key)
@@ -285,8 +302,9 @@ The text is the application's: it is read, and not written in."
   ;; g, in a buffer one only looks at, is `revert-buffer': here it writes the page whole.
   (setq-local revert-buffer-function
               (lambda (&rest _)
-                (setq spolvero-shell--tick nil)
-                (spolvero-shell--write spolvero-shell--page)))
+                (when spolvero-shell--page
+                  (setq spolvero-shell--tick nil)
+                  (spolvero-shell--write spolvero-shell--page))))
   (add-hook 'kill-buffer-hook #'spolvero-shell--stop nil t))
 
 (defun spolvero-shell-model (buffer)

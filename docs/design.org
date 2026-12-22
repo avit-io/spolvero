@@ -199,6 +199,14 @@ nell'ordine in cui sono venuti. Niente è eseguito. È così che
 un'applicazione si prova, su valori. Che cosa vuol dire un comando lo dice
 =sinopia-effect-denote= del suo piano, come di ogni piano.
 
+Un =update= è codice di chi scrive l'applicazione, e può sbagliare. Un
+/messaggio che fallisce/ è uno il cui =update= segnala un errore, o dà
+ciò che non è un passo. Lascia il modello com'era, e il suo passo ha un
+ordine solo, che dice il messaggio e il perché: è un messaggio che non è
+arrivato, ed è detto. Non ferma l'applicazione, e quelli dopo di lui sono
+presi come se non fosse venuto. Con =debug-on-error= l'errore non è
+preso: chi lo cerca lo trova dove succede.
+
 Leggi:
 
 - le schede di Sinopia per l'ordine e per il passo
@@ -207,7 +215,9 @@ Leggi:
   quelli di prima
 - due file di messaggi sono una dopo l'altra: rigiocare gli stessi
   messaggi dà lo stesso
-- un =update= che non dà un passo e una =view= che non dà una pagina sono
+- un messaggio che fallisce lascia il modello e lo dice; i messaggi dopo
+  di lui sono presi come se non fosse venuto
+- una =view= che non dà una pagina e un inizio che non è un passo sono
   rifiutati, come =car= rifiuta un numero
 
 ** =spolvero-shell=: il guscio
@@ -248,6 +258,11 @@ Un comando lo esegue =sinopia-effect-perform-later=: Emacs resta libero,
 e uccidere il buffer lo ferma. Ciò che il piano dice va nell'area di eco;
 una persona a cui chiede risponde nel minibuffer.
 
+Ciò che fallisce è detto, e niente si ferma. Un messaggio che fallisce lo
+dice il suo passo. Una =view= che segnala un errore o non dà una pagina è
+detta, e resta la pagina di prima: il modello è quello nuovo lo stesso. Un
+ordine che non si può eseguire è detto, e quelli dopo si eseguono.
+
 Leggi (dell'effetto: aprono un buffer):
 
 - fedeltà: dopo qualunque fila di messaggi, nel buffer c'è il testo della
@@ -259,7 +274,9 @@ Leggi (dell'effetto: aprono un buffer):
 - esempi: i toni, i ruoli e i tasti come sono dipinti; un tasto premuto
   passa dalle keymap di Emacs; il punto di un'altra finestra; un comando
   eseguito davvero, e fermato quando il buffer muore; un messaggio che
-  arriva dentro un passo aspetta; una domanda a una persona
+  arriva dentro un passo aspetta; una domanda a una persona; un messaggio
+  che fallisce e quelli dietro di lui; una =view= che fallisce; un ordine
+  che fallisce
 
 * Limiti
 
@@ -287,8 +304,11 @@ Leggi (dell'effetto: aprono un buffer):
 - Il buffer lo può toccare chiunque, e Spolvero non lo impedisce. Il
   guscio si accorge di un carattere cambiato, e riscrive tutto. Non si
   accorge di chi cambia solo le proprietà del testo: =g= riscrive tutto.
-- Un =update= che segnala un errore perde il suo messaggio e quelli che
-  aspettavano: il modello resta quello di prima.
+- Ciò che fallisce è detto nell'area di eco, e lì resta poco. Un piano
+  che fallisce dopo essere partito (un effetto fatto male, più avanti) lo
+  dice Emacs come errore del processo, e non manda niente.
+- Nei test di ERT =debug-on-error= è acceso, e ciò che fallisce non è
+  preso: chi prova un'applicazione che fallisce lo spegne intorno.
 - Un comando che esce senza dare un valore non manda niente. Ciò che un
   piano stampa con =out= non va da nessuna parte: un'applicazione non ha
   un'uscita standard.
