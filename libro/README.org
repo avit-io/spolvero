@@ -1,0 +1,47 @@
+#+title: Dal cartone al muro
+#+subtitle: Un'applicazione in un buffer di Emacs, come valore
+#+property: header-args:emacs-lisp :results value verbatim :lexical yes
+#+repository: https://github.com/avit-io/spolvero
+
+Lo spolvero è il modo di portare un disegno sul muro. Si fora il
+contorno sul cartone, lo si appoggia all'intonaco e si batte con un
+sacchetto di polvere di carbone: sul muro resta il disegno, punto per
+punto. Lo stesso cartone dà sempre lo stesso disegno.
+
+Chi scrive un buffer che /mostra/ qualcosa, in Emacs, di solito scrive
+sul muro a mano libera: inserisce, cancella, sposta il cursore, e ogni
+comando deve sapere che cosa c'era prima. Questo libricino mostra
+l'altro modo. Si disegna il cartone, che è un valore, e una funzione
+sola lo porta sul muro.
+
+È l'architettura di Elm: un /modello/, dei /messaggi/, una funzione che
+dice come un messaggio cambia il modello e una che dice come il modello
+si mostra. Qui è scritta in Emacs Lisp sopra [[https://github.com/avit-io/sinopia][Sinopia]], e ciò che mostra è
+un buffer.
+
+* Come leggerlo
+
+Con Emacs aperto. Sotto ogni esempio c'è ciò che Emacs ha risposto
+(=#+RESULTS:=); non l'ha scritto nessuno a mano, e un test controlla che
+sia ancora vero. Con =C-c C-c= dentro un esempio lo valuti tu.
+
+* I capitoli
+
+1. [[file:01-applicazione.org][Un'applicazione è un valore]]: il modello, i messaggi, e un contatore.
+2. [[file:02-pagina.org][La pagina]]: ciò che si vede, e ciò che un tasto manda.
+3. [[file:03-mondo.org][Chiedere al mondo]]: un comando è un piano che finisce con un messaggio.
+4. [[file:04-muro.org][Solo ciò che cambia]]: dal cartone al muro, e dove resta il cursore.
+5. [[file:05-componenti.org][Dire che cosa, non dove]]: le tabelle, le sezioni.
+6. [[file:06-fallire.org][Ciò che fallisce]]: è detto, e non ferma niente.
+
+* Che cosa non è
+
+Non è un modo di fare editor: in questi buffer si guarda e si premono
+tasti, non si scrive. Per scrivere c'è Emacs.
+
+Non ha ancora niente da /ascoltare/. Un'applicazione risponde ai tasti e
+a ciò che lei stessa ha chiesto al mondo; il tempo che passa e un
+processo che parla arrivano dopo.
+
+E le sue leggi sono prove su casi generati, come quelle di Sinopia:
+dicono «su cento casi ha tenuto», non «tiene».

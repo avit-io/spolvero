@@ -593,5 +593,20 @@ The check is Sinopia's, and is loaded from there: without it this is skipped."
                                               t "\\.el\\'"))
                  nil)))
 
+(ert-deftest spolvero-libro-is-current ()
+  "The answers written in the book (libro/*.org) are what Emacs answers now.
+The examples are evaluated again in a clean Emacs (tools/libro.el); `make libro'
+writes them back after a change."
+  (let ((out (with-temp-buffer
+               (list (call-process (expand-file-name invocation-name invocation-directory) nil t nil
+                                   "--batch" "-Q"
+                                   "-L" (expand-file-name "lisp" spolvero-test--root)
+                                   "-L" (file-name-directory (locate-library "sinopia"))
+                                   "-l" (expand-file-name "tools/libro.el" spolvero-test--root)
+                                   "-f" "spolvero-libro-check")
+                     (buffer-string)))))
+    (should (equal out (list 0 (cadr out))))
+    (should (string-match-p "the book is current" (cadr out)))))
+
 (provide 'spolvero-test)
 ;;; spolvero-test.el ends here

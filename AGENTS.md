@@ -17,4 +17,8 @@ test checks it.
 Tests: `make test`. Compilation, without warnings: `make compile`. Both want a clone of Sinopia
 beside this one, or `SINOPIA=…`.
 
+The book is `libro/`, and its site is built from it. The answers under its examples are not
+typed: after a change that moves one, `make libro` writes them again, and a test says if they
+are stale.
+
 The skills named in `.agents/external-skills` come from other repositories: do not edit them here.

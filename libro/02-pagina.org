@@ -1,0 +1,120 @@
+#+title: La pagina
+#+property: header-args:emacs-lisp :lexical yes
+
+#+begin_src emacs-lisp :results silent
+(require 'spolvero)
+#+end_src
+
+* Righe, tratti, toni
+
+Una pagina è righe. Una riga è fatta di /tratti/, e un tratto è un
+testo con un /tono/: che cosa vuol dire, non come appare.
+
+#+begin_src emacs-lisp :results value verbatim
+(spolvero-span (spolvero-tone-caution) "modificato")
+#+end_src
+
+#+RESULTS:
+: (span (caution) "modificato")
+
+Un tratto senza un tono suo si scrive più corto, =(spolvero-plain
+"testo")=. I toni sono cinque: =neutral=, =good=, =caution=, =bad=, =muted=. Che
+faccia abbia ciascuno lo decide il guscio, una volta per tutte le
+applicazioni (=spolvero-shell-tone-faces=). È un foglio di stile: cambia
+senza toccare ciò che c'è scritto sulla pagina.
+
+* Una riga
+
+Una riga ha un /ruolo/, forse un /id/, i suoi tratti, e le sue /azioni/.
+
+#+begin_src emacs-lisp :results silent
+(defconst riga-foo
+  (spolvero-line (spolvero-role-row-line)
+                 '("foo.el")
+                 (list (spolvero-plain "foo.el  ")
+                       (spolvero-span (spolvero-tone-caution) "modificato"))
+                 (list (spolvero-action "s" "stage" '(stage "foo.el")))))
+#+end_src
+
+L'id è un «forse»: niente, o una lista con una stringa. Una riga con un
+id è una su cui il cursore può stare, e il guscio la riconosce da una
+pagina alla successiva. Un'intestazione di solito non ne ha.
+
+#+begin_src emacs-lisp :results value verbatim
+(list (spolvero-line-id riga-foo) (spolvero-line-text riga-foo))
+#+end_src
+
+#+RESULTS:
+: ("foo.el" "foo.el  modificato")
+
+* Una pagina
+
+#+begin_src emacs-lisp :results silent
+(defconst pagina
+  (spolvero-page
+   (list (spolvero-line (spolvero-role-heading-line) nil
+                        (list (spolvero-plain "Non in stage")) nil)
+         riga-foo
+         (spolvero-line (spolvero-role-row-line) '("bar.el")
+                        (list (spolvero-plain "bar.el")) nil))
+   (list (spolvero-action "g" "rileggi" '(refresh))
+         (spolvero-action "s" "stage di tutto" '(stage-all)))))
+#+end_src
+
+Le righe, e poi le azioni che valgono /ovunque/. Ciò che si legge:
+
+#+begin_src emacs-lisp :results output
+(princ (spolvero-page-text pagina))
+#+end_src
+
+#+RESULTS:
+: Non in stage
+: foo.el  modificato
+: bar.el
+
+Due righe con lo stesso id non sono una pagina, e chi ne esce lo dice,
+come =car= lo dice di un numero:
+
+#+begin_src emacs-lisp :results value verbatim
+(condition-case errore
+    (spolvero-page-ids (spolvero-page (list riga-foo riga-foo) nil))
+  (error (car errore)))
+#+end_src
+
+#+RESULTS:
+: wrong-type-argument
+
+* Che cosa manda un tasto
+
+Un'azione è un tasto, il suo nome per chi guarda, e il messaggio che
+manda. Che cosa manda un tasto dipende dalla riga su cui si è: prima le
+azioni della riga, poi quelle di ovunque.
+
+#+begin_src emacs-lisp :results value verbatim
+(list (spolvero-page-sends pagina "foo.el" "s")
+      (spolvero-page-sends pagina "bar.el" "s")
+      (spolvero-page-sends pagina "bar.el" "x"))
+#+end_src
+
+#+RESULTS:
+: (((stage "foo.el")) ((stage-all)) nil)
+
+La risposta è un «forse»: su =foo.el= il tasto =s= è della riga; su
+=bar.el= la riga non lo ha, e vale quello di ovunque; =x= non manda
+niente.
+
+I tasti che valgono su una riga, una volta l'uno, per mostrarli a una
+persona:
+
+#+begin_src emacs-lisp :results value verbatim
+(seq-map (lambda (azione) (seq-take (cdr azione) 2))
+         (spolvero-page-holds pagina "foo.el"))
+#+end_src
+
+#+RESULTS:
+: (("s" "stage") ("g" "rileggi"))
+
+Nel buffer non c'è nessun messaggio. Il guscio lega ogni tasto a un
+comando solo, e quel comando lo chiede alla pagina, per la riga su cui
+è il cursore. Una pagina si confronta con =equal=, si genera, si
+stampa: una chiusura dentro una keymap no.

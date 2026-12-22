@@ -354,6 +354,14 @@ Leggi (dell'effetto: aprono un buffer):
   che fallisce; una pagina di stato, con le sezioni, dove il punto resta
   sul posto e va dove un ordine dice
 
+* Il libro
+
+=libro/= è il libro: sei capitoli, uno per idea, con gli esempi valutati.
+Le risposte sotto gli esempi le scrive =tools/libro.el=, che è quello di
+Sinopia, e un test controlla che siano ancora quelle. Il sito è il libro,
+una pagina a capitolo, come lo scrive Ocra. Questo file dice il disegno a
+chi ci lavora; il libro lo dice a chi lo usa.
+
 * Limiti
 
 - Le leggi sono test: valgono sui casi che i generatori danno. Per le

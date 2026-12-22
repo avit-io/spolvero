@@ -1,0 +1,140 @@
+#+title: Chiedere al mondo
+#+property: header-args:emacs-lisp :results value verbatim :lexical yes
+
+#+begin_src emacs-lisp :results silent
+(require 'spolvero)
+#+end_src
+
+* Un passo porta degli ordini
+
+=:update= non esegue niente. Dà un /passo/: il modello, e ciò che resta
+da fare, gli /ordini/. Un ordine è un valore.
+
+#+begin_src emacs-lisp
+(spolvero-step 3 (spolvero-order-say "fatto"))
+#+end_src
+
+#+RESULTS:
+: (step 3 ((say "fatto")))
+
+Gli ordini sono tre: dire una parola (=say=), dire su quale riga deve
+restare il cursore (=rest=, nel capitolo sui componenti), ed eseguire un
+/comando/ (=perform=).
+
+* Un comando finisce con un messaggio
+
+Un comando è un piano di Sinopia che, alla fine, dà un messaggio. Si
+scrive con =sinopia-steps=: una riga per passo, e l'ultima dice il
+valore.
+
+#+begin_src emacs-lisp :results silent
+(sinopia-defdata lista-msg
+  (metti file)                          ; qualcuno ha premuto s
+  (messo file esito))                   ; git ha risposto
+
+(defun lista-metti (file)
+  "Il comando che mette FILE in stage: finisce con ciò che git risponde."
+  (sinopia-steps
+    (use esito (sinopia-steps-effect #'sinopia-effect-run
+                                     (list "git" "add" file)))
+    (done (lista-msg-messo file esito))))
+
+(defun lista-update (msg in-stage)
+  "IN-STAGE, la lista dei file in stage, dopo MSG: un passo."
+  (sinopia-case lista-msg msg
+                (lambda (file)
+                  (spolvero-step in-stage
+                                 (spolvero-order-perform (lista-metti file))))
+                (lambda (file esito)
+                  (pcase esito
+                    (`(ok ,_) (spolvero-step (cons file in-stage)))
+                    (_ (spolvero-step
+                        in-stage
+                        (spolvero-order-say (concat file ": non riuscito"))))))))
+
+(defconst lista
+  (spolvero-app :init (spolvero-step nil)
+                :update #'lista-update
+                :view (lambda (_) spolvero-page-empty)))
+#+end_src
+
+Il messaggio =metti= non cambia il modello: ordina il comando. Quando
+git ha finito arriva =messo=, con l'esito, ed è quello che cambia il
+modello. Il mondo risponde per l'unica strada da cui arriva tutto.
+
+#+begin_src emacs-lisp
+(let ((passo (lista-update (lista-msg-metti "bar.el") nil)))
+  (list (spolvero-step-model passo)
+        (seq-map #'car (spolvero-step-orders passo))))
+#+end_src
+
+#+RESULTS:
+: (nil (perform))
+
+* Che cosa vuol dire, senza il mondo
+
+Un comando è un valore finché non lo si esegue, e che cosa vuol dire si
+dice senza git: in un mondo dove i comandi hanno le risposte che gli si
+danno. È =sinopia-effect-denote=, quello di ogni piano.
+
+#+begin_src emacs-lisp
+(let ((arrivati nil))
+  (sinopia-effect-denote
+   (spolvero-command-plan (lista-metti "bar.el")
+                          (lambda (msg) (push msg arrivati)))
+   (list :commands '((("git" "add" "bar.el") . (ok "")))))
+  arrivati)
+#+end_src
+
+#+RESULTS:
+: ((messo "bar.el" (ok "")))
+
+E in un mondo dove git non c'è:
+
+#+begin_src emacs-lisp
+(let ((arrivati nil))
+  (sinopia-effect-denote
+   (spolvero-command-plan (lista-metti "bar.el")
+                          (lambda (msg) (push msg arrivati)))
+   nil)
+  arrivati)
+#+end_src
+
+#+RESULTS:
+: ((messo "bar.el" (err (no-answer ("git" "add" "bar.el")))))
+
+Il comando finisce con un messaggio in tutti e due i mondi: che cosa
+farne lo decide =:update=, ed è una funzione che si prova.
+
+* Il giro intero, su valori
+
+Il tasto, la risposta di git, e un secondo file che non riesce:
+
+#+begin_src emacs-lisp
+(let ((passo (spolvero-app-run
+              lista
+              (list (lista-msg-metti "bar.el")
+                    (lista-msg-messo "bar.el" (sinopia-ok ""))
+                    (lista-msg-messo "baz.el" (sinopia-err '(exit 1 "" "")))))))
+  (list (spolvero-step-model passo)
+        (seq-map (lambda (ordine)
+                   (if (eq (car ordine) 'perform) 'perform ordine))
+                 (spolvero-step-orders passo))))
+#+end_src
+
+#+RESULTS:
+: (("bar.el") (perform (say "baz.el: non riuscito")))
+
+Il modello che resta, e gli ordini nell'ordine in cui sono venuti.
+Niente è stato eseguito.
+
+* Nel buffer
+
+Il guscio esegue un comando con =sinopia-effect-perform-later=: Emacs
+resta libero mentre gira, e uccidere il buffer lo ferma. Ciò che il
+piano dice (=sinopia-effect-say=) va nell'area di eco; una persona a cui
+chiede (=sinopia-effect-prompt=) risponde nel minibuffer.
+
+Un piano di un'applicazione non ha un'uscita standard: ciò che stampa
+con =sinopia-effect-out= non va da nessuna parte. Ciò che ha da dire lo
+dice con un messaggio.

@@ -1,0 +1,124 @@
+#+title: Un'applicazione è un valore
+#+nav: Un'applicazione
+#+property: header-args:emacs-lisp :results value verbatim :lexical yes
+
+* Che cosa può succedere
+
+Un contatore. Prima di tutto si dice che cosa gli può succedere: sono i
+suoi /messaggi/, una somma di Sinopia.
+
+#+begin_src emacs-lisp :results silent
+(require 'spolvero)
+
+(sinopia-defdata conta-msg
+  (piu)
+  (meno))
+#+end_src
+
+Un messaggio è un valore come gli altri: una lista.
+
+#+begin_src emacs-lisp
+(conta-msg-piu)
+#+end_src
+
+#+RESULTS:
+: (piu)
+
+* Tre cose
+
+Un'applicazione è tre cose: dove comincia, come un messaggio cambia il
+modello, come il modello si mostra.
+
+#+begin_src emacs-lisp :results silent
+(defconst conta
+  (spolvero-app
+   :init (spolvero-step 0)
+   :update (lambda (msg n)
+             (sinopia-case conta-msg msg
+                           (lambda () (spolvero-step (1+ n)))
+                           (lambda () (spolvero-step (1- n)))))
+   :view (lambda (n)
+           (spolvero-page
+            (list (spolvero-line
+                   (spolvero-role-row-line)
+                   '("n")
+                   (list (spolvero-plain (format "%d" n)))
+                   (list (spolvero-action "+" "più" (conta-msg-piu))
+                         (spolvero-action "-" "meno" (conta-msg-meno)))))
+            nil))))
+#+end_src
+
+Il /modello/ qui è un numero. =:init= è un /passo/: il modello da cui si
+parte. =:update= prende un messaggio e il modello, e dà il passo dopo.
+=:view= prende il modello e dà una /pagina/: una riga col numero, e i due
+tasti che valgono su quella riga, ciascuno col messaggio che manda. La
+riga ha un nome, ="n"=: è il suo /id/, e serve al cursore.
+
+Nessuna delle tre tocca un buffer. Non c'è un =insert=, non c'è un
+=goto-char=.
+
+* Provarla senza buffer
+
+Siccome è un valore, si prova su valori. Una fila di messaggi, e il
+passo a cui porta:
+
+#+begin_src emacs-lisp
+(spolvero-app-run conta
+                  (list (conta-msg-piu) (conta-msg-piu) (conta-msg-meno)))
+#+end_src
+
+#+RESULTS:
+: (step 1 nil)
+
+E ciò che si vedrebbe, di quel modello:
+
+#+begin_src emacs-lisp
+(spolvero-page-text (spolvero-app-page conta 1))
+#+end_src
+
+#+RESULTS:
+: "1"
+
+Rigiocare gli stessi messaggi dà lo stesso: è una funzione. Due file di
+messaggi, una dopo l'altra, sono la fila intera.
+
+#+begin_src emacs-lisp
+(equal (spolvero-app-run conta (list (conta-msg-piu) (conta-msg-meno)))
+       (spolvero-app-run conta (list (conta-msg-meno))
+                         (spolvero-app-run conta (list (conta-msg-piu)))))
+#+end_src
+
+#+RESULTS:
+: t
+
+* Nel buffer
+
+Poi la si apre. =spolvero-open= le dà un buffer e lo mostra: =+= e =-=
+contano, =q= lo chiude, e in cima alla finestra ci sono i tasti che
+valgono dov'è il cursore.
+
+#+begin_src emacs-lisp :eval no
+(spolvero-open "*conta*" conta)
+#+end_src
+
+Lo stesso, senza mostrarlo, per vedere che cosa c'è scritto dopo tre
+tasti:
+
+#+begin_src emacs-lisp
+(let ((buffer (spolvero-shell-start " *conta*" conta)))
+  (with-current-buffer buffer
+    (spolvero-shell-key "+")
+    (spolvero-shell-key "+")
+    (spolvero-shell-key "-")
+    (prog1 (list (buffer-substring-no-properties (point-min) (point-max))
+                 (spolvero-shell-model buffer))
+      (kill-buffer buffer))))
+#+end_src
+
+#+RESULTS:
+: ("1" 1)
+
+Chi ha aperto il buffer è il /guscio/, ed è l'unico pezzo di Spolvero
+che tocca Emacs. Ha fatto quattro cose: ha scritto la pagina, ha fatto
+di un tasto il messaggio che la pagina dice, l'ha dato a =:update=, e
+ha scritto la pagina nuova. Di queste quattro, tu ne hai scritta una.
