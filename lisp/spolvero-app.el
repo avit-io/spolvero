@@ -24,7 +24,7 @@
 ;; A step is the model and what is left to do, the orders.  An order is a word for whoever
 ;; looks, a line for the point to rest on, a command to perform, or one of the two that are of
 ;; Emacs: a function to call for what it does, and one to call for the message it gives.  A command is a plan of Sinopia that ends with a message:
-;; steps (`sinopia-steps') whose value is the message.  So what an application asks of the
+;; steps (`sinopia-steps-use') whose value is the message.  So what an application asks of the
 ;; world is a value, done later by one function, and what the world answers comes back the one
 ;; way anything comes: as a message.
 ;;

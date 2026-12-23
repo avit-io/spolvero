@@ -272,7 +272,7 @@ spolvero-command-plan : comando × (messaggio → …) → piano di Sinopia
 
 Un /passo/ è il modello e ciò che resta da fare, gli /ordini/. Un ordine è
 una parola per chi guarda, una riga su cui il punto deve restare, o un
-/comando/ da eseguire. Un comando sono passi di Sinopia (=sinopia-steps=)
+/comando/ da eseguire. Un comando sono passi di Sinopia (=sinopia-steps-use=)
 il cui valore è un messaggio: un piano che finisce con un messaggio.
 
 Due ordini sono di Emacs. Un'applicazione in Emacs fa cose che nessun
