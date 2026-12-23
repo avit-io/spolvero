@@ -113,10 +113,12 @@ cambiando il testo: lo fanno i meccanismi di Emacs.
 |                      | pagina; una riga, per una interna |                                             |
 | la larghezza         | le celle riempite, o tagliate     | le parole di =vtable=: =:width=,            |
 |                      |                                   | =:min-width=, =:max-width=                  |
-| la classe            | niente                            | =category=: faccia, =mouse-face=, aiuto     |
-| i tasti              | niente                            | una keymap sul testo, ogni tasto col suo    |
-|                      |                                   | nome: =C-h k= e =C-h b= dicono il vero      |
-| un pulsante          | =[etichetta]=                     | un pulsante di Emacs                        |
+| la classe            | niente                            | =face=: le facce delle classi, che Emacs    |
+|                      |                                   | unisce; una classe può essere una faccia    |
+| i tasti              | niente                            | =keymap= sul testo del nodo, ogni binding   |
+|                      |                                   | col suo nome                                |
+| un pulsante          | =[etichetta]=                     | un pulsante di Emacs: =RET=, click,         |
+|                      |                                   | =forward-button=                            |
 | la fine              | un a capo dopo ogni riga          |                                             |
 
 Una colonna è larga quanto la sua cella più larga, o il suo nome, entro
@@ -129,6 +131,31 @@ chi la mostra sa quanto rientrarla e quando nasconderla.
 
 =lucido-seen= dice ciò che si vede, per chi non ha una finestra: un test,
 un libro.
+
+Perché ognuna di queste cose è fatta così, e che cosa si è scartato:
+=decisioni.org=.
+
+* In un buffer
+
+=lucido-show= fa mostrare un lucido a un buffer, in =lucido-mode= o in un
+modo fatto di quello. Scrive le righe che sono cambiate, e mette per ogni
+tratto ciò che la tabella qui sopra dice.
+
+- Dove sei lo dice =lucido-here=: il percorso del nodo sotto il cursore.
+  Alla fine di una riga sei ancora su quella.
+- =TAB= apre e chiude la piega di cui sei sulla testa, o quella in cui sei.
+  Non scrive niente. Chi era in un corpo che si chiude è sulla testa, in
+  ogni finestra.
+- =C-s= cerca anche in ciò che è chiuso, e lo apre.
+- Un tasto di un nodo manda il suo messaggio a chi ascolta il buffer
+  (=lucido-send-function=). Oggi non ascolta nessuno: sarà l'applicazione.
+- Mostrato un altro lucido, chi era su una riga che c'è ancora è su quella,
+  alla sua colonna. Se la riga è sparita resta nella piega in cui era: sulla
+  riga più vicina, o sulla testa (=lucido-rest=).
+- Ciò che una persona ha scelto per una piega che non c'è più è
+  dimenticato.
+- Se qualcun altro ha scritto nel buffer, o chiedi con =g=, il testo si
+  scrive intero.
 
 * Lo stato del guardare
 
@@ -173,6 +200,10 @@ qui.
 | =lucido-every-line-is-of-a-node=             | ogni riga, e ogni suo pezzo, è di un nodo del lucido                 |
 | =lucido-rows-are-in-columns=                 | due righe di una tabella hanno le celle alle stesse colonne          |
 | =lucido-looking-at-nothing-changes-nothing=  | la scelta per una piega che non c'è non cambia niente                |
+| =lucido-rest-is-on-what-is-left=             | si resta sulla propria riga se c'è; se no su una che c'è             |
+| =lucido-buffer-has-the-text=                 | mostrato un lucido e poi un altro, nel buffer c'è il testo dell'ultimo |
+| =lucido-buffer-hides-what-is-not-shown=      | una riga non si vede se e solo se è sotto una piega chiusa           |
+| =lucido-buffer-says-where-each-line-is=      | all'inizio di ogni riga si è sul suo nodo                            |
 
 Un test dice quali casi i generatori danno.
 
@@ -193,18 +224,18 @@ Nessun nodo è mancato, e nessuno è stato di troppo.
 
 * I passi
 
-Ciò che c'è oggi è il linguaggio: i nodi, il testo, lo stato del guardare
-come valori. Manca chi lo porta in un buffer.
+Ciò che c'è oggi è il linguaggio, e un lucido in un buffer. Nessuna
+applicazione lo usa ancora.
 
-1. Il guscio su Lucido: scrivere il testo, e mettere per ogni riga ciò che
-   la tabella sopra dice (=line-prefix=, =invisible=, la header line, la
-   keymap con i nomi, =category=, i pulsanti).
-2. Aggiornare: da un lucido al successivo per =id=, senza riscrivere ciò
-   che non è cambiato. Aprire e chiudere non riscrive niente.
-3. L'applicazione di Spolvero (modello, messaggi, update, sottoscrizioni)
-   con una view che dà un lucido. Pagina e componenti di oggi
-   (=spolvero-page=, =spolvero-layout=) escono.
-4. L'elenco di Ponteggio, scritto sopra.
+1. L'applicazione di Spolvero (modello, messaggi, update, sottoscrizioni)
+   con una view che dà un lucido, e che ascolta il buffer. Pagina,
+   componenti e guscio di oggi (=spolvero-page=, =spolvero-layout=,
+   =spolvero-shell=) escono.
+2. Ciò che dello stato del guardare manca: l'ordine con cui l'update apre o
+   chiude una piega, e il messaggio di una piega che cambia.
+3. L'elenco di Ponteggio, scritto sopra.
+4. Aggiornare per =id=, se il confronto per righe non basta: oggi una riga
+   che si sposta è tolta e rimessa.
 
 * I limiti
 
@@ -216,3 +247,6 @@ come valori. Manca chi lo porta in un buffer.
   Magit vuole le righe di un diff non rientrate: va deciso con lo stile.
 - La parte di Emacs le leggi non la provano: in batch si controlla che le
   proprietà giuste ci siano, non che cosa si vede.
+- =C-h b= elenca =lucido-press= per ogni tasto di un nodo: il nome è nel
+  binding, e l'aiuto di Emacs non lo mostra.
+- Su una riga vuota i tasti dei nodi in cui sta non valgono.

@@ -50,9 +50,14 @@
 (defconst lucido-attributes '(id class on open columns)
   "The attributes there are.")
 
-(defconst lucido-indent 2
+(defgroup lucido nil
+  "Pages as trees of nodes, and how they are shown."
+  :group 'applications)
+
+(defcustom lucido-indent 2
   "How many columns further in a line is drawn for each fold it is under.
-It is of how a lucido is seen: no line has these columns in its text.")
+It is of how a lucido is seen: no line has these columns in its text."
+  :type 'natnum)
 
 (defconst lucido-gap 2
   "How many columns are between a cell and the next.")
@@ -200,7 +205,7 @@ Its id, or (nth PLACE) if it has none."
   (seq-remove (lambda (step) (eq (car-safe step) 'nth)) path))
 
 (defun lucido-along (lucido path)
-  "The nodes from CARTONE to the one at PATH, the outermost first.
+  "The nodes from LUCIDO to the one at PATH, the outermost first.
 It is nil if no node is at PATH."
   (named-let next ((node lucido) (path path) (along nil))
     (cond ((null path) (reverse (cons node along)))
@@ -214,7 +219,7 @@ It is nil if no node is at PATH."
                (and child (next (car child) (cdr path) (cons node along))))))))
 
 (defun lucido-keys (lucido path)
-  "The handlers that hold at PATH in CARTONE, the innermost first.
+  "The handlers that hold at PATH in LUCIDO, the innermost first.
 Those of the node there and of each node it is in.  Of two with the same key
 the inner one holds, and the outer is not given."
   (seq-uniq (seq-mapcat #'lucido-handlers (reverse (lucido-along lucido path)))
@@ -266,14 +271,23 @@ than its :max-width; or its :width, whatever is in it."
   (let ((class (lucido-attribute node 'class)))
     (if class (cons class classes) classes)))
 
-(defun lucido--pieces (inline path classes)
-  "INLINE, at PATH, as pieces: (TEXT CLASSES PATH) each.
-CLASSES are those of the nodes it is in, the innermost first."
+(defun lucido--with-keys (node keys)
+  "KEYS, the handlers that hold around NODE, with those of NODE before them.
+Of two with the same key the inner one holds, and the outer is left out."
+  (seq-uniq (append (lucido-handlers node) keys)
+            (lambda (one other) (equal (nth 1 one) (nth 1 other)))))
+
+(defun lucido--pieces (inline path classes keys)
+  "INLINE, at PATH, as pieces: (TEXT CLASSES PATH KEYS) each.
+CLASSES are those of the nodes it is in, the innermost first, and KEYS the
+handlers that hold on them."
   (if (stringp inline)
-      (list (list inline classes path))
-    (let ((classes (lucido--with-class inline classes)))
+      (list (list inline classes path keys))
+    (let ((classes (lucido--with-class inline classes))
+          (keys (lucido--with-keys inline keys)))
       (lucido--each (lambda (child place)
-                      (lucido--pieces child (append path (list (lucido-step child place))) classes))
+                      (lucido--pieces child (append path (list (lucido-step child place)))
+                                      classes keys))
                     (lucido-children inline)))))
 
 (defun lucido--width (pieces)
@@ -281,24 +295,25 @@ CLASSES are those of the nodes it is in, the innermost first."
   (apply #'+ (seq-map (lambda (piece) (string-width (car piece))) pieces)))
 
 (defun lucido--cut (pieces width)
-  "PIECES, in no more than WIDTH columns: what does not fit ends in an ellipsis."
+  "PIECES, in no more than WIDTH columns: what does not fit ends in an ellipsis.
+The ellipsis is of the node whose text it cuts."
   (if (<= (lucido--width pieces) width)
       pieces
-    (pcase-let ((`(,kept ,_ ,at)
-                 (seq-reduce (pcase-lambda (`(,kept ,room ,_) `(,text ,classes ,path))
+    (pcase-let ((`(,kept ,_ ,last)
+                 (seq-reduce (pcase-lambda (`(,kept ,room ,_) (and piece `(,text . ,of)))
                                (let ((fits (truncate-string-to-width text room)))
-                                 (list (if (string-empty-p fits)
-                                           kept
-                                         (append kept (list (list fits classes path))))
+                                 (list (if (string-empty-p fits) kept (append kept (list (cons fits of))))
                                        (- room (string-width fits))
-                                       path)))
+                                       piece)))
                              pieces (list nil (max 0 (1- width)) nil))))
-      (and (> width 0) (append kept (list (list "…" '(cut) at)))))))
+      (and (> width 0)
+           (append kept (list (list "…" '(cut) (nth 2 last) (nth 3 last))))))))
 
-(defun lucido--in-columns (cells widths path)
+(defun lucido--in-columns (cells widths path keys)
   "CELLS, a list of pieces each, as the pieces of one row at PATH.
 Each is cut to the width of its column, of WIDTHS; each but the last is filled
-to it, and a gap is after it.  A cell with no column is as wide as it is."
+to it, and a gap is after it.  A cell with no column is as wide as it is.  What
+fills is of the row, where KEYS hold."
   (lucido--each
    (lambda (cell place)
      (let* ((column (nth place widths))
@@ -308,58 +323,57 @@ to it, and a gap is after it.  A cell with no column is as wide as it is."
            cell
          (append cell
                  (list (list (make-string (+ (max 0 (- (or column width) width)) lucido-gap) ?\s)
-                             nil path))))))
+                             nil path keys))))))
    cells))
 
-(defun lucido--names (table path depth classes)
+(defun lucido--names (table path depth classes keys)
   "The names of the columns of TABLE, at PATH, as a line; nil if it names none.
 It is as deep as the first of its rows, or as DEPTH if it has none: the names
-are where the rows are.  CLASSES are those of the nodes TABLE is in."
+are where the rows are.  CLASSES and KEYS are those of the nodes TABLE is in."
   (let ((columns (lucido-attribute table 'columns))
-        (rows (seq-mapcat (lambda (child) (lucido--rows child depth)) (lucido-children table))))
+        (rows (seq-mapcat (lambda (child) (lucido--rows child depth)) (lucido-children table)))
+        (keys (lucido--with-keys table keys)))
     (and columns
          (list 'laid path (or (car (car rows)) depth)
                (lucido--in-columns
                 (seq-map (lambda (column)
                            (list (list (car (lucido--column column))
-                                       (cons 'header (lucido--with-class table classes)) path)))
+                                       (cons 'header (lucido--with-class table classes)) path keys)))
                          columns)
-                (lucido--widths rows columns) path)
-               nil nil))))
-
-(defun lucido--outer (classes node)
-  "CLASSES without that of NODE, which is the first of them if NODE has one."
-  (if (lucido-attribute node 'class) (cdr classes) classes))
+                (lucido--widths rows columns) path keys)
+               nil nil nil))))
 
 (defun lucido--lines (node path context)
-  "The lines of NODE, at PATH, in CONTEXT: (DEPTH WIDTHS CLASSES UNDER).
+  "The lines of NODE, at PATH, in CONTEXT: (DEPTH WIDTHS CLASSES UNDER KEYS).
 DEPTH is how many folds it is under, and UNDER says which; WIDTHS are those of
-the columns of the table it is in, CLASSES those of the nodes it is in."
-  (pcase-let* ((`(,depth ,widths ,classes ,under) context)
-               (classes (lucido--with-class node classes))
+the columns of the table it is in; CLASSES and KEYS are those of the nodes it
+is in."
+  (pcase-let* ((`(,depth ,widths ,outer ,under ,around) context)
+               (classes (lucido--with-class node outer))
+               (keys (lucido--with-keys node around))
                (children (lucido-children node))
                (inside (lambda (depth widths under)
                          (lambda (child place)
                            (lucido--lines child (append path (list (lucido-step child place)))
-                                          (list depth widths classes under)))))
+                                          (list depth widths classes under keys)))))
                (pieces (lambda (child place)
                          (lucido--pieces child (append path (list (lucido-step child place)))
-                                         classes))))
+                                         classes keys))))
     (pcase-exhaustive (car node)
-      ('line (list (list 'laid path depth (lucido--each pieces children) under nil)))
+      ('line (list (list 'laid path depth (lucido--each pieces children) under nil nil)))
       ('row (list (list 'laid path depth
-                        (lucido--in-columns (seq-map-indexed pieces children) widths path)
-                        under nil)))
+                        (lucido--in-columns (seq-map-indexed pieces children) widths path keys)
+                        under nil nil)))
       ('stack (lucido--each (funcall inside depth widths under) children))
       ('table
        (let* ((rows (seq-mapcat (lambda (child) (lucido--rows child depth)) children))
               (widths (lucido--widths rows (lucido-attribute node 'columns)))
-              (names (lucido--names node path depth (lucido--outer classes node))))
+              (names (lucido--names node path depth outer around)))
          (append
           ;; The names of the table that is the whole page are not a line of the text: they
           ;; are shown above it, where Emacs shows them (`lucido-header').
           (and names path (pcase-let ((`(laid ,at ,deep ,what . ,_) names))
-                            (list (list 'laid at deep what under nil))))
+                            (list (list 'laid at deep what under nil nil))))
           (lucido--each (funcall inside depth widths under) children))))
       ('fold
        (let* ((says (assq 'open (cadr node)))
@@ -370,10 +384,8 @@ the columns of the table it is in, CLASSES those of the nodes it is in."
                                                       (append under (list this)))
                                              child (1+ place)))
                                   (cdr children))))
-         (append (if body
-                     (pcase-let ((`((laid ,at ,deep ,what ,above ,_)) head))
-                       (list (list 'laid at deep what above this)))
-                   head)
+         (append (pcase-let ((`((laid ,at ,deep ,what ,above . ,_)) head))
+                   (list (list 'laid at deep what above this (and body t))))
                  body))))))
 
 (defun lucido--checked (lucido)
@@ -385,13 +397,14 @@ What is not a lucido, or is a span: (wrong-type-argument lucido IT)."
 
 (defun lucido-render (lucido)
   "The lines written of LUCIDO, all of them: also those under a closed fold.
-Each is (laid PATH DEPTH PIECES UNDER HEAD): the path of the node the line is
-of; how many folds it is under; what is on it, (TEXT CLASSES PATH) each, a
-text, the classes of the nodes it is in, the innermost first, and the path of
-the innermost; the folds it is under, (PATH . OPEN) each, the outermost first,
-OPEN being how the fold starts; and, if the line is the head of a fold that has
-something under it, that fold, as (PATH . OPEN)."
-  (lucido--lines (lucido--checked lucido) nil (list 0 nil nil nil)))
+Each is (laid PATH DEPTH PIECES UNDER HEAD FULL).  PATH is of the node the line
+is of, and DEPTH how many folds it is under.  PIECES are what is on it, (TEXT
+CLASSES PATH KEYS) each: a text, the classes of the nodes it is in, the
+innermost first, the path of the innermost, and the handlers that hold there.
+UNDER are the folds it is under, (PATH . OPEN) each, the outermost first, OPEN
+being how the fold starts.  HEAD, if the line is the head of a fold, is that
+fold, as (PATH . OPEN), and FULL whether something is under it."
+  (lucido--lines (lucido--checked lucido) nil (list 0 nil nil nil nil)))
 
 (defun lucido-header (lucido)
   "The names of the columns of LUCIDO, if it is a table that names them; or nil.
@@ -400,7 +413,7 @@ whole page are shown above the text, as Emacs does, and are not in it; those of
 a table inside are a line of the text."
   (let ((lucido (lucido--checked lucido)))
     (and (eq (car lucido) 'table)
-         (lucido--names lucido nil 0 nil))))
+         (lucido--names lucido nil 0 nil nil))))
 
 (defun lucido-laid-path (laid)
   "The path of the node the line LAID is of."
@@ -411,8 +424,20 @@ a table inside are a line of the text."
   (nth 2 laid))
 
 (defun lucido-laid-pieces (laid)
-  "What is on the line LAID: (TEXT CLASSES PATH) each."
+  "What is on the line LAID: (TEXT CLASSES PATH KEYS) each."
   (nth 3 laid))
+
+(defun lucido-laid-under (laid)
+  "The folds the line LAID is under, the outermost first: (PATH . OPEN) each."
+  (nth 4 laid))
+
+(defun lucido-laid-head (laid)
+  "The fold the line LAID is the head of, as (PATH . OPEN); nil if of none."
+  (nth 5 laid))
+
+(defun lucido-laid-full-p (laid)
+  "Whether the line LAID is the head of a fold that has something under it."
+  (nth 6 laid))
 
 (defun lucido-laid-text (laid)
   "The text of the line LAID."
@@ -436,24 +461,90 @@ and open if it has none."
   (let ((says (assq 'open (cadr fold))))
     (lucido--open-p (cons path (if says (cdr says) t)) looking)))
 
+(defun lucido-chosen (path open looking)
+  "LOOKING after one chose that the fold at PATH is OPEN, or closed."
+  (cons (cons path (and open t))
+        (seq-remove (lambda (choice) (equal (car choice) path)) looking)))
+
+(defun lucido-flipped (fold looking)
+  "LOOKING after one opened, or closed, FOLD: (PATH . OPEN), as a line has it."
+  (lucido-chosen (car fold) (not (lucido--open-p fold looking)) looking))
+
 (defun lucido-toggled (lucido path looking)
   "LOOKING after one opened, or closed, the fold at PATH in LUCIDO.
 If no fold is at PATH it is LOOKING."
   (let ((fold (car (last (lucido-along lucido path)))))
     (if (eq (car-safe fold) 'fold)
-        (cons (cons path (not (lucido-open-p fold path looking)))
-              (seq-remove (lambda (choice) (equal (car choice) path)) looking))
+        (lucido-chosen path (not (lucido-open-p fold path looking)) looking)
       looking)))
+
+(defun lucido-kept (lines looking)
+  "LOOKING, of the folds that have something under them in LINES alone.
+What a person chose for a fold that is no more is forgotten: if the fold comes
+back it is another."
+  (let ((folds (seq-map (lambda (laid) (car (lucido-laid-head laid)))
+                        (seq-filter #'lucido-laid-full-p lines))))
+    (seq-filter (lambda (choice) (member (car choice) folds)) looking)))
 
 (defun lucido-shown-p (laid looking)
   "Whether the line LAID is seen when one is looking as LOOKING says.
 It is, if every fold it is under is open."
-  (seq-every-p (lambda (fold) (lucido--open-p fold looking)) (nth 4 laid)))
+  (seq-every-p (lambda (fold) (lucido--open-p fold looking)) (lucido-laid-under laid)))
 
 (defun lucido-closed-p (laid looking)
   "Whether the line LAID is the head of a fold that is closed over something.
 When one is looking as LOOKING says."
-  (and (nth 5 laid) (not (lucido--open-p (nth 5 laid) looking))))
+  (and (lucido-laid-full-p laid) (not (lucido--open-p (lucido-laid-head laid) looking))))
+
+(defun lucido-closed-spans (lines looking)
+  "The folds of LINES that are closed over something: (PATH HEAD LAST) each.
+When one is looking as LOOKING says.  HEAD is the place in LINES of the head of
+the fold, from 0, and LAST that of the last line under it: they are one after
+the other."
+  (named-let next ((lines lines) (place 0) (spans nil))
+    (if (null lines)
+        (reverse spans)
+      (next (cdr lines) (1+ place)
+            (if (lucido-closed-p (car lines) looking)
+                (let ((path (car (lucido-laid-head (car lines)))))
+                  (cons (list path place
+                              (+ place (length (seq-take-while
+                                                (lambda (below) (assoc path (lucido-laid-under below)))
+                                                (cdr lines)))))
+                        spans))
+              spans)))))
+
+;;;; Where one rests
+
+(defun lucido-rest (olds news place)
+  "The place in the lines NEWS where one rests, having been on PLACE of OLDS.
+Places are counted from 0.  If NEWS has the line one was on, of the same node,
+it is that one.  Otherwise one stays in the fold one was in: on the nearest
+line after it there that is left, or before it, or on the head of that fold; if
+the fold is gone too, so in the fold that one was in, and at last among all the
+lines.  It is nil only if no line of OLDS is left."
+  (let* ((was (nth place olds))
+         (at (lambda (path)
+               (seq-position news path (lambda (laid path) (equal (lucido-laid-path laid) path)))))
+         (left (lambda (lines) (seq-some (lambda (laid) (funcall at (lucido-laid-path laid))) lines)))
+         (near (lambda (inside-p)
+                 ;; The lines of OLDS that are inside, with their places: after one's own the
+                 ;; nearest is the first, and before it the last.
+                 (let ((numbered (seq-filter (lambda (one) (funcall inside-p (cdr one)))
+                                             (seq-map-indexed (lambda (laid k) (cons k laid)) olds))))
+                   (or (funcall left (seq-map #'cdr (seq-filter (lambda (one) (> (car one) place))
+                                                                 numbered)))
+                       (funcall left (reverse (seq-map #'cdr (seq-filter (lambda (one) (< (car one) place))
+                                                                          numbered)))))))))
+    (and was
+         (or (funcall at (lucido-laid-path was))
+             (seq-some (lambda (fold)
+                         (or (funcall near (lambda (laid) (assoc (car fold) (lucido-laid-under laid))))
+                             (funcall left (seq-filter (lambda (laid)
+                                                         (equal (car (lucido-laid-head laid)) (car fold)))
+                                                       olds))))
+                       (reverse (lucido-laid-under was)))
+             (funcall near #'always)))))
 
 (defun lucido-seen (lucido &optional looking)
   "What one sees of LUCIDO when one is looking as LOOKING says: a string.
