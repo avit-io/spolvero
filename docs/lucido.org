@@ -1,0 +1,218 @@
+#+title: Lucido
+#+subtitle: Il linguaggio in cui si scrive una view
+
+Nell'affresco il disegno si ricalca su un foglio, il lucido, ed è quel
+foglio che lo spolvero riporta sul muro. Qui un lucido è ciò che una view
+dà: un albero di nodi che dice che cosa c'è su una pagina.
+
+* Il principio
+
+Spolvero decide che cosa c'è sulla pagina; come si vede e come ci si muove
+lo fa Emacs. Scrive solo ciò che Emacs non ha, e per il resto ne combina i
+meccanismi.
+
+- Combina i /meccanismi/ di Emacs: proprietà del testo, invisibilità,
+  keymap, header line, pulsanti. Non le sue interfacce pronte
+  (=tabulated-list=, =vtable=, =magit-section=): ognuna vuole il buffer per
+  sé, e non si compongono.
+- Ciò che scrive è ciò che manca: l'albero, l'identità per percorso, le
+  colonne allineate attraverso le pieghe, il passaggio da un albero al
+  successivo. Sta in valori, con le leggi.
+- La verifica: in un buffer di Spolvero ogni comando di Emacs che ha senso
+  sul testo (=C-s=, =C-h k=, =M-w=, il mouse) fa ciò che fa altrove, e
+  Spolvero non ha un comando suo che ne rifà uno.
+- Il criterio: scrivere una pagina con Spolvero deve costare meno che
+  scriverla senza.
+
+* Tre valori, due funzioni
+
+#+begin_example
+modello  ──view──▶  lucido  ──render──▶  testo
+#+end_example
+
+Il lucido è il valore ricco. Sa che cosa è ogni cosa, di chi è, che cosa fa
+un tasto lì. Il testo che se ne scrive ha perso tutto questo: perciò ogni
+domanda (che cosa c'è su questa riga, quali tasti valgono qui) si fa al
+lucido, mai al testo.
+
+* Il mezzo
+
+Il vocabolario viene da che cos'è un buffer, non da HTML.
+
+- È testo a righe su una griglia. Le cose stanno una sotto l'altra, e
+  dentro una riga una dopo l'altra: due livelli, come /block/ e /inline/.
+- Il fuoco è il cursore: un tasto vale «qui».
+- Ciò che si vede è testo vero: cercare, copiare, muoversi restano quelli
+  di Emacs.
+- Lo stesso buffer si vede in finestre di larghezza diversa:
+  l'impaginazione non dipende dalla finestra.
+
+* I nodi
+
+Un nodo è =(TAG ATTRIBUTI . FIGLI)=, la forma che Emacs ha per l'HTML
+(=dom.el=); un testo è una stringa. I nodi sono sette, uno per ogni cosa
+che lo scrivere deve saper fare.
+
+| Nodo    | Che cosa è                                               | In HTML           |
+|---------+----------------------------------------------------------+-------------------|
+| stringa | un testo, su una riga                                    | testo             |
+| =span=  | un tratto di riga: significa qualcosa, o ci si agisce    | =span= =a=        |
+| =line=  | una riga                                                 | =p=               |
+| =row=   | una riga fatta di celle, nelle colonne della sua tabella | =tr=              |
+| =stack= | nodi uno sotto l'altro                                   | =div=             |
+| =fold=  | una testa, riga o =row=, e un corpo che si apre e chiude | =details=         |
+| =table= | ciò che contiene è in colonne                            | =table=           |
+
+=span=, =line= e =row= contengono testi e =span=; =stack=, =fold= e =table=
+contengono gli altri. Le righe di una tabella sono le sue per quanto siano
+in fondo, attraverso =stack= e =fold=, ma non quelle di una tabella dentro.
+
+La struttura è chiusa: i nodi sono questi, e lo scrivere è definito per
+casi. Il significato è aperto: le classi le aggiunge chi scrive la view.
+
+I pezzi composti sono funzioni, non nodi: =lucido-section=,
+=lucido-button=. Un figlio che è una lista di nodi vale come quei nodi, e
+un =nil= non è un figlio: chi fa =seq-map= sui suoi dati non scrive
+=apply=.
+
+* Gli attributi
+
+Valgono su ogni nodo.
+
+| Attributo | Che cosa dice                                                  |
+|-----------+----------------------------------------------------------------|
+| =id=      | che cosa è il nodo: un valore di chi scrive la view            |
+| =class=   | che cosa significa: un simbolo                                 |
+| =on=      | i tasti che valgono sul nodo e in ciò che contiene             |
+| =open=    | di un =fold=: come parte                                       |
+| =columns= | di una =table=: i nomi delle colonne, e quanto sono larghe     |
+
+Due figli dello stesso nodo non hanno lo stesso =id=.
+
+Un nodo si trova per il suo /percorso/: dalla radice, l'=id= di ogni nodo,
+o il suo posto tra i fratelli se non ne ha. Gli =id= di un percorso dicono
+su che cosa si è, e di chi è: sulla riga di un dettaglio, il garzone e il
+suo cantiere.
+
+Un tasto vale sul nodo e su ciò che contiene; di due con lo stesso tasto
+vale quello più interno.
+
+* Il testo, e come si vede
+
+Il testo è funzione del solo lucido, e ha tutto ciò che il lucido dice:
+anche ciò che sta sotto una piega chiusa. Come si vede non si ottiene
+cambiando il testo: lo fanno i meccanismi di Emacs.
+
+| Che cosa             | Nel testo                         | Come si vede, con che cosa di Emacs         |
+|----------------------+-----------------------------------+---------------------------------------------|
+| il rientro           | niente: la riga dice quanto è in  | =line-prefix=, come =org-indent-mode=       |
+|                      | fondo                             |                                             |
+| una piega chiusa     | il corpo è scritto                | =invisible=: i puntini li disegna Emacs,    |
+|                      |                                   | =C-s= cerca anche lì, il cursore ne esce    |
+| i nomi delle colonne | niente, per la tabella che è la   | la header line, come =tabulated-list=       |
+|                      | pagina; una riga, per una interna |                                             |
+| la larghezza         | le celle riempite, o tagliate     | le parole di =vtable=: =:width=,            |
+|                      |                                   | =:min-width=, =:max-width=                  |
+| la classe            | niente                            | =category=: faccia, =mouse-face=, aiuto     |
+| i tasti              | niente                            | una keymap sul testo, ogni tasto col suo    |
+|                      |                                   | nome: =C-h k= e =C-h b= dicono il vero      |
+| un pulsante          | =[etichetta]=                     | un pulsante di Emacs                        |
+| la fine              | un a capo dopo ogni riga          |                                             |
+
+Una colonna è larga quanto la sua cella più larga, o il suo nome, entro
+ciò che dichiara. Contano anche le righe sotto una piega chiusa: sono nel
+testo.
+
+Ogni riga scritta dice di quale nodo è, quanto è in fondo, sotto quali
+pieghe sta, e se è la testa di una piega che ha qualcosa sotto. Da questo
+chi la mostra sa quanto rientrarla e quando nasconderla.
+
+=lucido-seen= dice ciò che si vede, per chi non ha una finestra: un test,
+un libro.
+
+* Lo stato del guardare
+
+Aperto o chiuso non è stato del dominio: è di come si guarda, come il
+cursore. Se un'azione del dominio dipende da uno stato, sta nel modello; se
+cambia solo ciò che vedi, sta nel documento. Le righe marcate alla Dired
+stanno nel modello; le pieghe no.
+
+È un valore piccolo, tenuto a parte: per percorso, le pieghe che una
+persona ha toccato. Se non dice niente di una piega, vale il suo =open=;
+senza, è aperta.
+
+Tre casi:
+
+1. L'applicazione non ha niente da dire: =open= dice come parte la piega,
+   la persona la cambia, e la sua scelta resta. Non c'è niente da scrivere.
+2. L'applicazione vuole guidare («apri quello che aspetta»): l'update dà
+   un ordine, come per il cursore.
+3. L'applicazione deve sapere (un contenuto che si carica solo all'aperto):
+   la piega manda un messaggio quando cambia. Quel contenuto non è nel
+   lucido finché non arriva.
+
+Le regole:
+
+- Una piega è ricordata per il percorso. Senza =id= vale il posto: va bene
+  per ciò che non va e viene.
+- Un nodo che sparisce dal lucido è dimenticato: se torna, è un altro.
+- Chiuso non è sparito: ciò che sta sotto una piega chiusa è nel lucido, e
+  le sue pieghe restano ricordate.
+- Stato del guardare sono solo pieghe e cursore. Ordinare o filtrare una
+  tabella è del modello.
+
+Che cosa si perde: il modello da solo non basta più a ricostruire lo
+schermo. Che cosa si guadagna: le leggi sulle pieghe si scrivono una volta,
+qui.
+
+* Le leggi
+
+| Legge                                        | Che cosa dice                                                        |
+|----------------------------------------------+----------------------------------------------------------------------|
+| =lucido-closing-hides-the-body-and-no-more=  | chiusa una piega, non si vedono le righe del suo corpo, e solo quelle |
+| =lucido-every-line-is-of-a-node=             | ogni riga, e ogni suo pezzo, è di un nodo del lucido                 |
+| =lucido-rows-are-in-columns=                 | due righe di una tabella hanno le celle alle stesse colonne          |
+| =lucido-looking-at-nothing-changes-nothing=  | la scelta per una piega che non c'è non cambia niente                |
+
+Un test dice quali casi i generatori danno.
+
+* Le pagine di prova
+
+Quattro pagine diverse, scritte per davvero in =test/lucido-test.el=. Per
+ognuna il criterio è lo stesso: meno fatica che farla direttamente.
+
+- L'elenco di Ponteggio: una tabella, dentro una piega per cantiere, dentro
+  una piega per garzone con la sua riga e il dettaglio in una tabella sua.
+  La view è una ventina di righe.
+- Uno stato alla Magit: pieghe in pieghe in pieghe, le righe di un hunk con
+  la loro classe.
+- Un modulo con pulsanti.
+- Un log lungo: 3000 risposte, 6000 righe.
+
+Nessun nodo è mancato, e nessuno è stato di troppo.
+
+* I passi
+
+Ciò che c'è oggi è il linguaggio: i nodi, il testo, lo stato del guardare
+come valori. Manca chi lo porta in un buffer.
+
+1. Il guscio su Lucido: scrivere il testo, e mettere per ogni riga ciò che
+   la tabella sopra dice (=line-prefix=, =invisible=, la header line, la
+   keymap con i nomi, =category=, i pulsanti).
+2. Aggiornare: da un lucido al successivo per =id=, senza riscrivere ciò
+   che non è cambiato. Aprire e chiudere non riscrive niente.
+3. L'applicazione di Spolvero (modello, messaggi, update, sottoscrizioni)
+   con una view che dà un lucido. Pagina e componenti di oggi
+   (=spolvero-page=, =spolvero-layout=) escono.
+4. L'elenco di Ponteggio, scritto sopra.
+
+* I limiti
+
+- I campi in cui si scrive non ci sono: ciò che si chiede a una persona
+  passa dal minibuffer.
+- Una cella più larga della sua colonna è tagliata nel testo, come fa
+  =tabulated-list=: il resto non è nel buffer.
+- Quanto si rientra è una costante sola, per ogni piega. Uno stato alla
+  Magit vuole le righe di un diff non rientrate: va deciso con lo stile.
+- La parte di Emacs le leggi non la provano: in batch si controlla che le
+  proprietà giuste ci siano, non che cosa si vede.
