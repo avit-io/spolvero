@@ -11,8 +11,8 @@ If nothing has to behave in a new way, `.agents/skills/refactoring/SKILL.md`: in
 
 One file touches Emacs, `lisp/spolvero-shell.el`; the others are functions on values, and what
 decides goes there, where a law can say it. The text of a buffer changes in one place,
-`sinopia-edit-apply`. The code keeps to the subset of Sinopia's `tools/good-parts.el`, and a
-test checks it.
+`sinopia-edit-apply`. The code keeps to the subset of `.agents/skills/good-parts/SKILL.md`: read it
+before writing any. Functions, and no macros; a test checks it.
 
 Tests: `make test`. Compilation, without warnings: `make compile`. Both want a clone of Sinopia
 beside this one, or `SINOPIA=…`.
