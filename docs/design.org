@@ -419,8 +419,9 @@ Leggi (dell'effetto: aprono un buffer):
   pagina del modello che =spolvero-app-run= dà
 - se un altro ha scritto nel buffer, il messaggio dopo lo riscrive com'è
   giusto
-- dopo ogni messaggio il punto è sulla riga che =spolvero-page-rest= dice,
-  e alla sua colonna se la riga è fra quelle che l'edit tiene
+- dopo ogni messaggio il punto è sulla riga che =spolvero-page-rest= dice;
+  se è la riga su cui era, alla sua colonna, o alla sua fine se ora è più
+  corta: anche quando la riga è stata riscritta, o spostata
 - dopo qualunque fila di messaggi il guscio ascolta le sorgenti del
   modello, e nessun'altra; ucciso il buffer, nessuna: non resta un timer,
   né una funzione in un hook
@@ -450,8 +451,9 @@ chi ci lavora; il libro lo dice a chi lo usa.
   buffer, con il punto all'inizio del buffer. Emacs lo lascia prima di
   ciò che si inserisce lì. C'è un esempio nei test, dichiarato. Un guscio
   lo rimette a posto per l'id.
-- Una riga che cambia si riscrive intera: il punto che c'era sopra va
-  al suo inizio, e la colonna è persa.
+- Una riga che cambia si riscrive intera: applicato l'edit, il punto che
+  c'era sopra è al suo inizio. La colonna la rimette il guscio, che sa su
+  quale riga era e quanto dentro.
 - Per sapere che cosa tenere si riempie una tabella, vecchie per nuove,
   delle sole righe che non sono in comune ai due capi. Oltre
   =spolvero-lines-most= non si cerca: l'edit è giusto lo stesso, e più

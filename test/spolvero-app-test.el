@@ -456,34 +456,30 @@ gives nil then, and the `should' after it says what happened."
 (defun spolvero-app-test--rests (buffer messages)
   "What is wrong with the point of BUFFER after one of MESSAGES; or nil.
 After each the point is on the line `spolvero-page-rest' says, of the page
-before and the page after, if it was on a line it can rest on; and it is at its
-column, if its line is one of those the edit keeps."
+before and the page after, if it was on a line it can rest on; and if that is
+the line it was on, it is at its column, or at its end if the line is shorter
+now."
   (seq-some
    (lambda (message)
      (with-current-buffer buffer
        (let* ((before (spolvero-shell-page buffer))
               (id (spolvero-shell-id-at-point))
-              (line (buffer-substring (line-beginning-position) (line-end-position)))
               (column (- (point) (line-beginning-position))))
          (spolvero-shell-send buffer message)
          (let* ((after (spolvero-shell-page buffer))
-                (kept (seq-map #'cdr
-                               (seq-filter (lambda (step) (eq (car step) 'keep))
-                                           (spolvero-lines-script
-                                            (spolvero-app-test--painted before)
-                                            (spolvero-app-test--painted after))))))
+                (rest (and id (car (spolvero-page-rest before after id)))))
            (cond ((null id) nil)
-                 ((not (equal (spolvero-shell-id-at-point)
-                              (car (spolvero-page-rest before after id))))
+                 ((not (equal (spolvero-shell-id-at-point) rest))
                   (list 'not-where-it-rests message))
-                 ((and (seq-some (lambda (other) (equal-including-properties other line)) kept)
-                       (/= (- (point) (line-beginning-position)) column))
+                 ((and (equal rest id)
+                       (/= (- (point) (line-beginning-position))
+                           (min column (- (line-end-position) (line-beginning-position)))))
                   (list 'not-at-its-column message)))))))
    messages))
 
 (defconst spolvero-app-test--shell-point
   (sinopia-law 'spolvero-shell-leaves-the-point-where-the-page-says
-               "After each message the point is on the line where it rests, and at its column if the line stayed."
+               "After each message the point is on the line where it rests, and at its column if it is the line it was on."
                (list (sinopia-gen-list (spolvero-app-test--gen-rows-message))
                      (sinopia-gen-nat) (sinopia-gen-nat))
                (lambda (messages row column)
@@ -539,10 +535,16 @@ column, if its line is one of those the edit keeps."
           (let ((other (split-window)))
             (set-window-point other (with-current-buffer buffer
                                       (save-excursion (goto-char (point-max))
-                                                      (line-beginning-position))))
+                                                      (+ (line-beginning-position) 2))))
             (should (equal (spolvero-shell-id-at (window-point other) buffer) "c"))
             (spolvero-shell-send buffer (spolvero-app-test-rows-turn))
             (should (equal (spolvero-shell-id-at (window-point other) buffer) "c"))
+            ;; And as far into it as it was: its row is the first now, after the heading.
+            (should (equal (window-point other)
+                           (with-current-buffer buffer
+                             (save-excursion (goto-char (point-min))
+                                             (forward-line 1)
+                                             (+ (point) 2)))))
             (spolvero-shell-send buffer (spolvero-app-test-rows-drop "c"))
             (should (equal (spolvero-shell-id-at (window-point other) buffer) "b"))))
       (kill-buffer buffer))))

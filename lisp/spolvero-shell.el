@@ -154,8 +154,9 @@ rest on.  The line is known by its number: it is the page that says its id."
   "The id of the line the point is on, by the page of this buffer; or nil."
   (spolvero-shell-id-at (point)))
 
-(defun spolvero-shell--position (id page)
-  "Where the line of PAGE with ID begins in this buffer, which shows PAGE; or nil."
+(defun spolvero-shell--position (id page &optional column)
+  "Where the line of PAGE with ID begins in this buffer, which shows PAGE; or nil.
+With COLUMN, so many characters into the line, or its end if it is shorter."
   (let ((place (seq-position (seq-map #'spolvero-line-id (spolvero-page-lines page)) id)))
     (and place
          (save-excursion
@@ -163,7 +164,7 @@ rest on.  The line is known by its number: it is the page that says its id."
              (widen)
              (goto-char (point-min))
              (forward-line place)
-             (point))))))
+             (min (+ (point) (or column 0)) (line-end-position)))))))
 
 ;;;; Writing: the one place where the buffer of an application changes
 
@@ -175,7 +176,10 @@ rest on.  The line is known by its number: it is the page that says its id."
   "Make this buffer show PAGE, and put each point where it rests.
 If the text is the one the shell left, only what changed is written; if someone
 else wrote in it, or the way it is painted changed, it is written whole.  The
-points are that of the buffer and that of every window that shows it."
+points are that of the buffer and that of every window that shows it.  One that
+rests on the line it was on is as far into it as it was, or at its end if the
+line is shorter now: a line that is written again does not take the point to
+its beginning."
   (let* ((style (list spolvero-shell-paint-function
                       spolvero-shell-tone-faces spolvero-shell-role-faces))
          (paint (lambda (line) (apply (car style) line (cdr style))))
@@ -193,7 +197,13 @@ points are that of the buffer and that of every window that shows it."
                                  (spolvero-shell--page
                                   (get-text-property (min position (max (point-min) (1- (point-max))))
                                                      'spolvero-id)))))
-                       holders)))
+                       holders))
+         ;; And how far into its line.
+         (columns (seq-map (lambda (holder)
+                             (let ((position (funcall at holder)))
+                               (- position (save-excursion (goto-char position)
+                                                           (line-beginning-position)))))
+                           holders)))
     (save-restriction
       (widen)
       (let ((inhibit-read-only t))
@@ -210,15 +220,19 @@ points are that of the buffer and that of every window that shows it."
     (use-local-map (spolvero-shell--keymap (spolvero-page-anywhere page)
                                            (symbol-value (derived-mode-map-name major-mode))))
     (seq-mapn
-     (lambda (holder id)
+     (lambda (holder id column)
        (let ((rest (car (if id
                             (spolvero-page-rest last page id)
                           ;; A text written whole: the first line the point can rest on.
-                          (and (not ours) (seq-take (spolvero-page-ids page) 1))))))
-         (cond ((and rest (not (equal (spolvero-shell-id-at (funcall at holder)) rest)))
+                          (and (not ours) (seq-take (spolvero-page-ids page) 1)))))
+             (here (funcall at holder)))
+         (cond ((and rest (equal rest id))
+                (let ((there (spolvero-shell--position rest page column)))
+                  (unless (= here there) (funcall go holder there))))
+               ((and rest (not (equal (spolvero-shell-id-at here) rest)))
                 (funcall go holder (spolvero-shell--position rest page)))
                ((and (not rest) (not ours)) (funcall go holder (point-min))))))
-     holders ids)
+     holders ids columns)
     ;; An order said where: the point of the buffer goes there, and that of the window one
     ;; is in, if it shows this buffer.  The other windows keep theirs.
     (let ((position (and spolvero-shell--resting
