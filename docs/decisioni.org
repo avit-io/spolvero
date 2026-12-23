@@ -318,6 +318,53 @@ c'è, il tasto è rifiutato.
 Perché: un lucido in un buffer non sa che cos'è un'applicazione. Sarà
 Spolvero a mettersi lì.
 
+* L'applicazione
+
+** Per ora una view dà un lucido, o una pagina di prima (2026-12-23)
+
+La view di un'applicazione dà un lucido. Finché le pagine non escono, può
+ancora dare una pagina (=spolvero-page=): il guscio le distingue dalla
+forma, e mostra l'una come faceva, l'altro con =lucido-show=.
+
+Perché: il guscio è uno, con una porta sola per i messaggi, gli ordini, i
+comandi e le sottoscrizioni; e questi non dipendono da che cosa la view dà.
+Togliere subito le pagine voleva dire riscrivere nello stesso passo le
+prove di tutte le applicazioni di prova e i sette capitoli del libro, che
+le pagine le usano.
+
+È una transizione, non il design: il design è in =lucido.org=. Finisce col
+passo che toglie =spolvero-page=, =spolvero-layout= e ciò che del guscio
+scrive le pagine, e riscrive il libro.
+
+Scartato: un secondo guscio accanto al primo, con porta, ordini e
+sottoscrizioni copiati.
+
+Una legge dice un'altra cosa: una view che non dà né l'uno né l'altra è
+rifiutata come =(wrong-type-argument lucido …)=, non più di =spolvero-page=.
+
+** Il modo del guscio è fatto di =lucido-mode= (2026-12-23)
+
+=spolvero-shell-mode= deriva da =lucido-mode=, e il modo di
+un'applicazione da quello.
+
+Perché: i tasti di chi guarda una pagina (=TAB=, =n=, =p=, =g=, =q=) sono
+di Lucido, e un'applicazione li ha senza scriverli.
+
+Conseguenza per le pagine di prima: hanno anche loro =n= e =p=, e =TAB=
+che dice che non c'è niente da aprire.
+
+** L'ordine =rest= dice un nodo per il suo =id= (2026-12-23)
+
+Con una view che dà un lucido, =(rest ID)= mette il punto sulla prima riga
+del nodo che ha quell'=id=.
+
+Perché: basta a ciò che serve oggi, e l'ordine resta quello che era.
+
+Limite: un =id= vale tra fratelli, non in tutta la pagina. Di due nodi con
+lo stesso =id= in posti diversi vale il primo. Un ordine che dica il
+percorso intero, e quelli per aprire e chiudere una piega, non ci sono
+ancora.
+
 * Le prove
 
 ** =lucido-seen= dice ciò che si vede (2026-12-23)

@@ -279,12 +279,12 @@ gives nil then, and the `should' after it says what happened."
                                        "(stray) failed: Wrong type argument: spolvero-step, 0"))))))
 
 (ert-deftest spolvero-app-refuses-what-is-no-page-and-no-start ()
-  "A view that gives no page, and a start that is no step, are refused as `car' refuses a number."
+  "A view that gives no lucido, and a start that is no step, are refused as `car' refuses a number."
   (let ((app (spolvero-app :init (spolvero-step 0)
                            :update (lambda (_ n) (1+ n))
                            :view (lambda (n) (format "%d" n)))))
     (should (equal (should-error (spolvero-app-page app 0))
-                   '(wrong-type-argument spolvero-page "0")))
+                   '(wrong-type-argument lucido "0")))
     (should (equal (should-error (spolvero-app-run (spolvero-app :init 0 :update #'ignore
                                                                  :view #'ignore)
                                                    nil))

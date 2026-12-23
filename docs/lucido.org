@@ -148,7 +148,8 @@ tratto ciò che la tabella qui sopra dice.
   ogni finestra.
 - =C-s= cerca anche in ciò che è chiuso, e lo apre.
 - Un tasto di un nodo manda il suo messaggio a chi ascolta il buffer
-  (=lucido-send-function=). Oggi non ascolta nessuno: sarà l'applicazione.
+  (=lucido-send-function=): il guscio di Spolvero, che lo porta
+  all'applicazione.
 - Mostrato un altro lucido, chi era su una riga che c'è ancora è su quella,
   alla sua colonna. Se la riga è sparita resta nella piega in cui era: sulla
   riga più vicina, o sulla testa (=lucido-rest=).
@@ -224,13 +225,13 @@ Nessun nodo è mancato, e nessuno è stato di troppo.
 
 * I passi
 
-Ciò che c'è oggi è il linguaggio, e un lucido in un buffer. Nessuna
-applicazione lo usa ancora.
+Ciò che c'è oggi è il linguaggio, un lucido in un buffer, e l'applicazione
+di Spolvero con una view che lo dà: i tasti dei nodi mandano i loro
+messaggi alla sua porta.
 
-1. L'applicazione di Spolvero (modello, messaggi, update, sottoscrizioni)
-   con una view che dà un lucido, e che ascolta il buffer. Pagina,
-   componenti e guscio di oggi (=spolvero-page=, =spolvero-layout=,
-   =spolvero-shell=) escono.
+1. Le pagine di prima escono: =spolvero-page=, =spolvero-layout=, ciò che
+   del guscio le scrive, e il libro, che va riscritto su Lucido. Fino ad
+   allora una view può dare l'una o l'altro.
 2. Ciò che dello stato del guardare manca: l'ordine con cui l'update apre o
    chiude una piega, e il messaggio di una piega che cambia.
 3. L'elenco di Ponteggio, scritto sopra.
