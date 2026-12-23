@@ -51,9 +51,8 @@ gives nil then, and the `should' after it says what happened."
 
 (defun spolvero-app-test--count-fetch ()
   "The command that asks the world for a number, and ends with what it answered."
-  (sinopia-steps
-    (use result (sinopia-steps-effect #'sinopia-effect-ask '("printf" "7")))
-    (done (spolvero-app-test-count-got result))))
+  (sinopia-steps-use (sinopia-steps-effect #'sinopia-effect-ask '("printf" "7"))
+                     (lambda (result) (sinopia-steps-done (spolvero-app-test-count-got result)))))
 
 (defun spolvero-app-test--count-update (message n)
   "The counter N after MESSAGE: a step."
@@ -573,9 +572,9 @@ column, if its line is one of those the edit keeps."
 (ert-deftest spolvero-shell-stops-its-commands-when-its-buffer-is-killed ()
   "An example, with the world: a command that is running does not outlive the buffer."
   (skip-unless (executable-find "sleep"))
-  (let* ((sleeps (sinopia-steps
-                   (use result (sinopia-steps-effect #'sinopia-effect-ask '("sleep" "30")))
-                   (done (list 'slept result))))
+  (let* ((sleeps (sinopia-steps-use
+                  (sinopia-steps-effect #'sinopia-effect-ask '("sleep" "30"))
+                  (lambda (result) (sinopia-steps-done (list 'slept result)))))
          (app (spolvero-app :init (spolvero-step 0 (spolvero-order-perform sleeps))
                             :update (lambda (_ n) (spolvero-step (1+ n)))
                             :view (lambda (_) spolvero-page-empty)))
@@ -592,10 +591,9 @@ column, if its line is one of those the edit keeps."
   "An example: a message that comes while a step is carried out waits for the step to end.
 A command that cannot be started answers at once, inside the step that ordered
 it: its message is taken in after the other orders of that step, not among them."
-  (let* ((fails (sinopia-steps
-                  (use result (sinopia-steps-effect #'sinopia-effect-ask
-                                                    '("spolvero-no-such-program")))
-                  (done (list 'answered (car result)))))
+  (let* ((fails (sinopia-steps-use
+                 (sinopia-steps-effect #'sinopia-effect-ask '("spolvero-no-such-program"))
+                 (lambda (result) (sinopia-steps-done (list 'answered (car result))))))
          (app (spolvero-app
                :init (spolvero-step '(start))
                :update (lambda (message model)
@@ -618,9 +616,9 @@ it: its message is taken in after the other orders of that step, not among them.
 
 (ert-deftest spolvero-shell-asks-a-person-in-the-minibuffer ()
   "An example: a plan that asks a person is answered where Emacs asks, with what it said."
-  (let* ((asks (sinopia-steps
-                 (use answer (sinopia-steps-effect #'sinopia-effect-prompt "name? "))
-                 (done (list 'named answer))))
+  (let* ((asks (sinopia-steps-use
+                (sinopia-steps-effect #'sinopia-effect-prompt "name? ")
+                (lambda (answer) (sinopia-steps-done (list 'named answer)))))
          (app (spolvero-app :init (spolvero-step nil (spolvero-order-perform asks))
                             :update (lambda (message _) (spolvero-step message))
                             :view (lambda (_) spolvero-page-empty)))

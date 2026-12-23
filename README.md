@@ -56,9 +56,9 @@ strada da cui arriva tutto.
 ```elisp
 (spolvero-step n
   (spolvero-order-perform
-   (sinopia-steps
-     (use esito (sinopia-steps-effect #'sinopia-effect-run '("git" "add" "bar.el")))
-     (done (lista-msg-messo "bar.el" esito)))))
+   (sinopia-steps-use
+    (sinopia-steps-effect #'sinopia-effect-run '("git" "add" "bar.el"))
+    (lambda (esito) (sinopia-steps-done (lista-msg-messo "bar.el" esito))))))
 ```
 
 **Si riscrive solo ciò che cambia.** Cancellare il buffer e riscriverlo perde ciò che Emacs

@@ -25,8 +25,8 @@ capitolo sull'ascoltare).
 * Un comando finisce con un messaggio
 
 Un comando è un piano di Sinopia che, alla fine, dà un messaggio. Si
-scrive con =sinopia-steps=: una riga per passo, e l'ultima dice il
-valore.
+scrive con =sinopia-steps-use=: un passo, e una =lambda= che dal suo
+valore dice che cosa segue. =sinopia-steps-done= dà il messaggio.
 
 #+begin_src emacs-lisp :results silent
 (sinopia-defdata lista-msg
@@ -35,10 +35,9 @@ valore.
 
 (defun lista-metti (file)
   "Il comando che mette FILE in stage: finisce con ciò che git risponde."
-  (sinopia-steps
-    (use esito (sinopia-steps-effect #'sinopia-effect-run
-                                     (list "git" "add" file)))
-    (done (lista-msg-messo file esito))))
+  (sinopia-steps-use
+   (sinopia-steps-effect #'sinopia-effect-run (list "git" "add" file))
+   (lambda (esito) (sinopia-steps-done (lista-msg-messo file esito)))))
 
 (defun lista-update (msg in-stage)
   "IN-STAGE, la lista dei file in stage, dopo MSG: un passo."
