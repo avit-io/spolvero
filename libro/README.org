@@ -33,15 +33,16 @@ sia ancora vero. Con =C-c C-c= dentro un esempio lo valuti tu.
 4. [[file:04-muro.org][Solo ciò che cambia]]: dal cartone al muro, e dove resta il cursore.
 5. [[file:05-componenti.org][Dire che cosa, non dove]]: le tabelle, le sezioni.
 6. [[file:06-fallire.org][Ciò che fallisce]]: è detto, e non ferma niente.
+7. [[file:07-ascoltare.org][Ascoltare]]: il tempo, un hook, un mondo che non è tuo.
 
 * Che cosa non è
 
 Non è un modo di fare editor: in questi buffer si guarda e si premono
 tasti, non si scrive. Per scrivere c'è Emacs.
 
-Non ha ancora niente da /ascoltare/. Un'applicazione risponde ai tasti e
-a ciò che lei stessa ha chiesto al mondo; il tempo che passa e un
-processo che parla arrivano dopo.
+Non è per ciò che non deve perdere niente. Di una sorgente si racconta
+l'ultima cosa che ha detto: va bene per il tempo e per «qualcosa è
+cambiato», non per le righe che un processo scrive.
 
 E le sue leggi sono prove su casi generati, come quelle di Sinopia:
 dicono «su cento casi ha tenuto», non «tiene».

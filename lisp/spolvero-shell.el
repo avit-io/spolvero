@@ -27,6 +27,13 @@
 ;; it runs, and killing the buffer stops it.  What a plan says is said in the echo area; a
 ;; person it asks answers in the minibuffer.
 ;;
+;; What an application listens to is said by its model (`spolvero-app-subscriptions').  After
+;; every turn the shell ends the sources the model has no more and begins the new ones; how one
+;; begins to listen to a source is in `spolvero-shell-sources', where who has a source of its
+;; own adds it.  What a source says is not told when it says it: a hook runs in the middle of
+;; what someone else is doing.  It is told soon after, once for each source, with what it said
+;; last, and all in one turn: one page is written, however many spoke.
+;;
 ;; What fails is said, and nothing stops: a message whose update fails (`spolvero-app-take'), a
 ;; view that gives no page, an order that cannot be carried out.  The messages that wait are
 ;; taken in all the same.
@@ -74,6 +81,14 @@ An application says what a piece of text means; this says how that looks."
 (defvar-local spolvero-shell--taking nil "Non-nil while what waits is being taken in.")
 (defvar-local spolvero-shell--works nil "The buffers of the plans of this buffer that run.")
 (defvar-local spolvero-shell--said nil "What a plan of this buffer said last: its question.")
+(defvar-local spolvero-shell--listening nil
+  "What this buffer listens to.
+An alist from a source to the function that ends it.")
+(defvar-local spolvero-shell--refused nil
+  "The sources of the model that could not begin: they were said, once.")
+(defvar-local spolvero-shell--heard nil
+  "What was heard and not yet told: an alist from a source to what it said last.")
+(defvar-local spolvero-shell--soon nil "The timer that tells what was heard, if one waits.")
 (defvar-local spolvero-shell--resting nil
   "The id of the line an order said the point is to rest on.
 It is kept until the page is written.")
@@ -93,7 +108,8 @@ lines with the same keys have keymaps that are `equal'."
   "LINE as it is written in a buffer: a string with no newline.
 Each span has the face of its tone, by the alist TONES, and that of the role of
 the line, by the alist ROLES.  A line with an id has it on its text, as the
-property `spolvero-id'; one with actions has a keymap with their keys."
+property `spolvero-id'; one with actions has a keymap with their keys, and if
+one is a key of the mouse the line is lit under the pointer."
   (pcase-let* ((`(laid (,role) ,id ,spans ,actions) line)
                (role-face (alist-get role roles))
                (text (apply #'concat
@@ -105,7 +121,11 @@ property `spolvero-id'; one with actions has a keymap with their keys."
                                      spans))))
     (apply #'propertize text
            (append (and id (list 'spolvero-id (car id)))
-                   (and actions (list 'keymap (spolvero-shell--keymap actions)))))))
+                   (and actions (list 'keymap (spolvero-shell--keymap actions)))
+                   ;; A line a click does something on says so under the pointer, and the
+                   ;; click that follows a link is its click.
+                   (and (seq-some (lambda (action) (string-search "mouse-" (nth 1 action))) actions)
+                        (list 'mouse-face 'highlight 'follow-link t))))))
 
 ;;;; Where a point is, by the page
 
@@ -196,13 +216,14 @@ that of the buffer and that of every window that shows it."
 
 ;;;; One door: every message enters here, one at a time
 
-(defun spolvero-shell--enter (buffer make-step)
-  "Hand BUFFER something to take in: MAKE-STEP makes a step of the model of then.
-What comes while something is being taken in waits its turn.  When nothing is
-left the page is described once, and written."
+(defun spolvero-shell--enter (buffer &rest make-steps)
+  "Hand BUFFER things to take in, in order.
+Each of MAKE-STEPS makes a step of the model of then.  What comes while
+something is being taken in waits its turn.  When nothing is left the page is
+described once, and written, and what the model listens to is listened to."
   (when (buffer-live-p buffer)
     (with-current-buffer buffer
-      (setq spolvero-shell--waiting (append spolvero-shell--waiting (list make-step)))
+      (setq spolvero-shell--waiting (append spolvero-shell--waiting make-steps))
       (unless spolvero-shell--taking
         (setq spolvero-shell--taking t)
         (unwind-protect
@@ -213,7 +234,8 @@ left the page is described once, and written."
                         spolvero-shell--model (spolvero-step-model step))
                   (seq-do (lambda (order) (spolvero-shell--carry-out buffer order))
                           (spolvero-step-orders step))))
-              (spolvero-shell--describe))
+              (spolvero-shell--describe)
+              (spolvero-shell--listen))
           (setq spolvero-shell--taking nil
                 spolvero-shell--waiting nil))))))
 
@@ -239,15 +261,20 @@ done."
 
 (defun spolvero-shell--carry-out (buffer order)
   "Carry out ORDER for the application of BUFFER.
-It is a command to perform, a word to say, or a line for the point to rest on:
-that one waits for the page to be written.  One that cannot be carried out is
+It is a command to perform, a word to say, a line for the point to rest on,
+which waits for the page to be written, or a function of Emacs to call: for
+what it does, or for the message it gives.  One that cannot be carried out is
 said, and does not stop those after it."
   (condition-case-unless-debug condition
       (sinopia-case spolvero-order order
                     (lambda (steps) (spolvero-shell--perform buffer steps))
                     (lambda (text) (message "%s" text))
                     (lambda (id)
-                      (with-current-buffer buffer (setq spolvero-shell--resting id))))
+                      (with-current-buffer buffer (setq spolvero-shell--resting id)))
+                    (lambda (function) (with-current-buffer buffer (funcall function)))
+                    (lambda (function)
+                      (spolvero-shell-send buffer
+                                           (with-current-buffer buffer (funcall function)))))
     (error (message "An order failed: %s" (error-message-string condition)))))
 
 (defun spolvero-shell--perform (buffer steps)
@@ -282,10 +309,146 @@ there is (err no-person)."
         (setq spolvero-shell--works (cons work spolvero-shell--works))))))
 
 (defun spolvero-shell--stop ()
-  "Stop the plans of this buffer that run: it is being killed, or started again."
-  (let ((works spolvero-shell--works))
-    (setq spolvero-shell--works nil)
-    (seq-do (lambda (work) (when (buffer-live-p work) (kill-buffer work))) works)))
+  "Stop the plans of this buffer that run, and listen to nothing more.
+It is being killed, or started again."
+  (let ((works spolvero-shell--works)
+        (listening spolvero-shell--listening)
+        (soon spolvero-shell--soon))
+    (setq spolvero-shell--works nil
+          spolvero-shell--listening nil
+          spolvero-shell--refused nil
+          spolvero-shell--heard nil
+          spolvero-shell--soon nil)
+    (when soon (cancel-timer soon))
+    (seq-do (lambda (work) (when (buffer-live-p work) (kill-buffer work))) works)
+    (seq-do (pcase-lambda (`(,_ . ,end)) (funcall end)) listening)))
+
+;;;; What is listened to
+
+(defun spolvero-shell--every (arguments hear)
+  "Begin to tell HEAR the time every so many seconds, the one of ARGUMENTS.
+It gives the function that ends it.  For `spolvero-shell-sources'."
+  (pcase arguments
+    (`(,(and seconds (pred numberp) (guard (> seconds 0))))
+     (let ((timer (run-at-time seconds seconds (lambda () (funcall hear (float-time))))))
+       (lambda () (cancel-timer timer))))
+    (_ (error "Not a time to listen every: %S" arguments))))
+
+(defun spolvero-shell--hook (arguments hear)
+  "Begin to tell HEAR what a hook is run with: ARGUMENTS are the hook and HERE.
+With HERE it is the hook of the current buffer alone.  It gives the function
+that ends it.  For `spolvero-shell-sources'."
+  (pcase arguments
+    (`(,(and hook (pred symbolp) (guard hook)) ,here)
+     (let ((buffer (current-buffer))
+           (told (lambda (&rest with) (funcall hear with))))
+       (add-hook hook told nil here)
+       (lambda ()
+         (if (not here)
+             (remove-hook hook told)
+           (when (buffer-live-p buffer)
+             (with-current-buffer buffer (remove-hook hook told t)))))))
+    (_ (error "Not a hook to listen to: %S" arguments))))
+
+(defvar spolvero-shell-sources
+  (list (cons 'every #'spolvero-shell--every)
+        (cons 'hook #'spolvero-shell--hook))
+  "How one begins to listen to a source, by its tag.
+An alist from tags to functions.  A source is a list of its tag and what it
+needs, as (every 5).  The function of a tag is called in the buffer of the
+application with two arguments: what the source needs, a list, and HEAR, a
+function of one argument to call with what is heard, whenever it is heard.  It
+gives a function of no argument, which ends the listening.  What HEAR is given
+is told soon after, not then: once for a source, with what it was given last.
+Who has a source of its own adds it here.")
+
+(defun spolvero-shell--hearing (source heard)
+  "What is taken in when SOURCE said HEARD: a function from the model to a step.
+What the model of then does not listen to says nothing, and one who tells badly
+is said."
+  (lambda (model)
+    (pcase (condition-case-unless-debug condition
+               (spolvero-app-hear spolvero-shell--app model source heard)
+             (error (message "What %S said failed: %s" source (error-message-string condition))
+                    nil))
+      (`(,message) (spolvero-app-take spolvero-shell--app model message))
+      (_ (spolvero-step model)))))
+
+(defun spolvero-shell-hear (buffer source heard)
+  "Bring to the application of BUFFER what SOURCE said, HEARD, now.
+It is what the shell does soon after a source speaks, and the way in for who
+drives an application without the world: a test has no clock to wait for."
+  (spolvero-shell--enter buffer (spolvero-shell--hearing source heard)))
+
+(defun spolvero-shell--tell (buffer)
+  "Bring to the application of BUFFER what its sources said since the last time.
+All of it in one turn: one page is written, however many spoke."
+  (when (buffer-live-p buffer)
+    (with-current-buffer buffer
+      (let ((heard spolvero-shell--heard))
+        (setq spolvero-shell--heard nil
+              spolvero-shell--soon nil)
+        (apply #'spolvero-shell--enter buffer
+               (seq-map (pcase-lambda (`(,source . ,what)) (spolvero-shell--hearing source what))
+                        heard))))))
+
+(defun spolvero-shell--heard (buffer source heard)
+  "Keep that SOURCE said HEARD to the application of BUFFER, to tell it soon.
+What it said before, and was not yet told, is forgotten: the last holds."
+  (when (buffer-live-p buffer)
+    (with-current-buffer buffer
+      (setq spolvero-shell--heard
+            (append (seq-remove (lambda (one) (equal (car one) source)) spolvero-shell--heard)
+                    (list (cons source heard))))
+      (unless spolvero-shell--soon
+        (setq spolvero-shell--soon (run-at-time 0 nil #'spolvero-shell--tell buffer))))))
+
+(defun spolvero-shell--begin (sub)
+  "Begin to listen to the source of SUB, a subscription, for this buffer.
+A source no one knows, or one that cannot begin, is said, once."
+  (let* ((source (nth 1 sub))
+         (buffer (current-buffer))
+         (begin (alist-get (car source) spolvero-shell-sources))
+         (end (condition-case-unless-debug condition
+                  (if begin
+                      (funcall begin (cdr source)
+                               (lambda (heard) (spolvero-shell--heard buffer source heard)))
+                    (message "No source is called %s" (car source))
+                    nil)
+                (error (message "Listening to %S failed: %s" source
+                                (error-message-string condition))
+                       nil))))
+    (if (functionp end)
+        (setq spolvero-shell--listening (append spolvero-shell--listening (list (cons source end))))
+      (setq spolvero-shell--refused (cons source spolvero-shell--refused)))))
+
+(defun spolvero-shell--listen ()
+  "Listen to what the model of this buffer says, and to nothing else.
+The sources it has no more are ended, and the new ones begun: see
+`spolvero-sub-changes'.  A model that cannot say what it listens to is said,
+and what was listened to goes on."
+  (pcase (condition-case-unless-debug condition
+             (list (spolvero-app-subscriptions spolvero-shell--app spolvero-shell--model))
+           (error (message "What to listen to failed: %s" (error-message-string condition))
+                  nil))
+    (`(,subs)
+     (pcase-let ((`(,end ,begin)
+                  (spolvero-sub-changes (append (seq-map #'car spolvero-shell--listening)
+                                                spolvero-shell--refused)
+                                        subs)))
+       (seq-do (lambda (source)
+                 (let ((ending (alist-get source spolvero-shell--listening nil nil #'equal)))
+                   (when ending (funcall ending))))
+               end)
+       (setq spolvero-shell--listening
+             (seq-remove (lambda (one) (member (car one) end)) spolvero-shell--listening)
+             spolvero-shell--refused
+             (seq-remove (lambda (source) (member source end)) spolvero-shell--refused))
+       (seq-do #'spolvero-shell--begin begin)))))
+
+(defun spolvero-shell-listening (buffer)
+  "The sources the application of BUFFER is listening to, now."
+  (seq-map #'car (buffer-local-value 'spolvero-shell--listening buffer)))
 
 ;;;; The keys
 
@@ -305,6 +468,8 @@ pressing it; a key that sends nothing there is a `user-error'."
   "Send what the key just pressed sends where the point is.
 It is the one command the keys of an application are bound to."
   (interactive)
+  ;; A click is where the pointer is, not where the point was.
+  (when (mouse-event-p last-input-event) (mouse-set-point last-input-event))
   (spolvero-shell-key (key-description (this-single-command-keys))))
 
 ;;;; The mode, and opening
