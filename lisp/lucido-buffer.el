@@ -297,10 +297,30 @@ window, is on it, as far into it as it was; one whose line is gone is where
       (lucido--hide))
     buffer))
 
+(defun lucido-goto-id (id)
+  "Put point on the first line of the node of this buffer whose id is ID.
+The point of the buffer, and that of the window one is in if it shows this
+buffer.  It gives whether such a node is there."
+  (let ((place (seq-position lucido--lines id
+                             (lambda (laid id)
+                               (equal (car (last (lucido-ids (lucido-laid-path laid)))) id)))))
+    (when place
+      (let ((there (aref (lucido--starts lucido--painted (save-restriction (widen) (point-min)))
+                         place)))
+        (goto-char there)
+        (when (eq (window-buffer (selected-window)) (current-buffer))
+          (set-window-point (selected-window) there))))
+    (and place t)))
+
 ;;;; The mode
 
-(defun lucido--revert (&rest _)
-  "Write whole the lucido this buffer shows: someone asked, with g."
+(defun lucido-shown-in-p (buffer)
+  "Whether BUFFER shows a lucido."
+  (and (buffer-local-value 'lucido--lucido buffer) t))
+
+(defun lucido-show-again (&rest _)
+  "Write whole the lucido this buffer shows: someone asked, with g.
+For `revert-buffer-function'."
   (when lucido--lucido
     (setq lucido--tick nil)
     (lucido-show (current-buffer) lucido--lucido)))
@@ -323,7 +343,7 @@ its text, each with its name.  An application has a mode made of this one."
   ;; What is hidden is said with dots, which are Emacs's to draw, and the user's to change.
   (add-to-invisibility-spec '(lucido . t))
   (header-line-indent-mode)
-  (setq-local revert-buffer-function #'lucido--revert))
+  (setq-local revert-buffer-function #'lucido-show-again))
 
 (provide 'lucido-buffer)
 ;;; lucido-buffer.el ends here

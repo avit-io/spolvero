@@ -270,6 +270,11 @@ spolvero-app-hear    : App × modello × Source × sentito → Maybe messaggio
 spolvero-command-plan : comando × (messaggio → …) → piano di Sinopia
 #+end_example
 
+Ciò che una =view= dà è un lucido (=lucido.org=): un albero di nodi. Per
+ora può ancora dare una pagina, quella descritta qui sopra: il guscio le
+distingue dalla forma. Le pagine escono con un passo a sé, che riscrive
+anche il libro (=decisioni.org=).
+
 Un /passo/ è il modello e ciò che resta da fare, gli /ordini/. Un ordine è
 una parola per chi guarda, una riga su cui il punto deve restare, o un
 /comando/ da eseguire. Un comando sono passi di Sinopia (=sinopia-steps-use=)
@@ -331,7 +336,7 @@ Leggi:
   se niente cambia, niente comincia e niente finisce
 - ciò che una sorgente dice è un messaggio se il modello la ascolta, e
   niente se no
-- una =view= che non dà una pagina e un inizio che non è un passo sono
+- una =view= che non dà un lucido né una pagina e un inizio che non è un passo sono
   rifiutati, come =car= rifiuta un numero
 
 ** =spolvero-shell=: il guscio

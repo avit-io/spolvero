@@ -54,6 +54,8 @@
 (require 'spolvero-lines)
 (require 'spolvero-page)
 (require 'spolvero-app)
+(require 'lucido)
+(require 'lucido-buffer)
 
 (defgroup spolvero nil
   "Applications in a buffer, as values."
@@ -254,15 +256,29 @@ described once, and written, and what the model listens to is listened to."
           (setq spolvero-shell--taking nil
                 spolvero-shell--waiting nil))))))
 
+(defun spolvero-shell--show (lucido)
+  "Make this buffer show LUCIDO, which the view of its application gave.
+How it is shown is Lucido's (`lucido-show'): here the keys of its nodes are
+given the door, and an order that said where to rest is carried out."
+  (let ((buffer (current-buffer)))
+    (setq-local lucido-send-function (lambda (message) (spolvero-shell-send buffer message))))
+  (setq spolvero-shell--page nil)
+  (lucido-show (current-buffer) lucido)
+  (let ((id spolvero-shell--resting))
+    (setq spolvero-shell--resting nil)
+    (when id (lucido-goto-id id))))
+
 (defun spolvero-shell--describe ()
-  "Write the page the application of this buffer shows of its model.
-A view that signals an error, or gives what is no page, is said, and the page
-of before stays: the model is the new one all the same."
+  "Show what the application of this buffer shows of its model.
+A lucido, or for now a page of before.  A view that signals an error, or gives
+what is neither, is said, and what was shown stays: the model is the new one
+all the same."
   (pcase (condition-case-unless-debug condition
              (list (spolvero-app-page spolvero-shell--app spolvero-shell--model))
            (error (message "The page failed: %s" (error-message-string condition))
                   nil))
-    (`(,page) (spolvero-shell--write page))))
+    (`(,(and page `(page . ,_))) (spolvero-shell--write page))
+    (`(,lucido) (spolvero-shell--show lucido))))
 
 (defun spolvero-shell-send (buffer message)
   "Bring MESSAGE to the application of BUFFER.
@@ -482,12 +498,17 @@ and what was listened to goes on."
 KEY is as Emacs writes it, \"s\" or \"C-c C-c\".  It is what a person does by
 pressing it; a key that sends nothing there is a `user-error'."
   (unless spolvero-shell--app (user-error "This buffer has no application"))
-  (unless spolvero-shell--page (user-error "This buffer shows no page yet"))
-  ;; What a key sends is said by the line the point is on: the text has to be ours.
-  (unless (spolvero-shell--ours-p) (spolvero-shell--write spolvero-shell--page))
-  (pcase (spolvero-page-sends spolvero-shell--page (spolvero-shell-id-at-point) key)
-    (`(,message) (spolvero-shell-send (current-buffer) message))
-    (_ (user-error "Here %s does nothing" key))))
+  (cond
+   ;; A lucido has its keys on its text: it is Lucido that knows what one sends.
+   ((and (null spolvero-shell--page) (lucido-shown-in-p (current-buffer)))
+    (lucido-press-at (point) key))
+   ((null spolvero-shell--page) (user-error "This buffer shows no page yet"))
+   (t
+    ;; What a key sends is said by the line the point is on: the text has to be ours.
+    (unless (spolvero-shell--ours-p) (spolvero-shell--write spolvero-shell--page))
+    (pcase (spolvero-page-sends spolvero-shell--page (spolvero-shell-id-at-point) key)
+      (`(,message) (spolvero-shell-send (current-buffer) message))
+      (_ (user-error "Here %s does nothing" key))))))
 
 (defun spolvero-shell-press ()
   "Send what the key just pressed sends where the point is.
@@ -507,10 +528,10 @@ Each is the key, in bold, and its name.  See `spolvero-page-holds'."
              (spolvero-page-holds page id)
              ""))
 
-(define-derived-mode spolvero-shell-mode special-mode "Spolvero"
+(define-derived-mode spolvero-shell-mode lucido-mode "Spolvero"
   "The mode of the buffers of an application written on Spolvero.
-The text is the application's: it is read, and not written in.  The keys that
-hold where the point is are at the top of the window."
+The text is the application's: it is read, and not written in.  It is made of
+`lucido-mode': what the view gives is a lucido, and is shown as one."
   (setq truncate-lines t)
   (setq header-line-format
         '(:eval (and spolvero-shell--page (spolvero-shell--ours-p)
@@ -519,9 +540,10 @@ hold where the point is are at the top of the window."
   ;; g, in a buffer one only looks at, is `revert-buffer': here it writes the page whole.
   (setq-local revert-buffer-function
               (lambda (&rest _)
-                (when spolvero-shell--page
-                  (setq spolvero-shell--tick nil)
-                  (spolvero-shell--write spolvero-shell--page))))
+                (if spolvero-shell--page
+                    (progn (setq spolvero-shell--tick nil)
+                           (spolvero-shell--write spolvero-shell--page))
+                  (lucido-show-again))))
   (add-hook 'kill-buffer-hook #'spolvero-shell--stop nil t))
 
 (defun spolvero-shell-model (buffer)

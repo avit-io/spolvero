@@ -1,0 +1,180 @@
+;;; spolvero-on-lucido-test.el --- An application whose view gives a lucido  -*- lexical-binding: t; -*-
+
+;;; Commentary:
+;; Run with:
+;;
+;;   emacs --batch -Q -L lisp -L ../sinopia/lisp -l test/spolvero-on-lucido-test.el \
+;;     -f ert-run-tests-batch-and-exit
+;;
+;; The application is the one Spolvero has: a model, its messages, how they change it.  What
+;; is new is what its view gives.  These open buffers.
+
+;;; Code:
+
+(require 'ert)
+(require 'seq)
+(require 'subr-x)
+(require 'sinopia-law)
+(require 'lucido)
+(require 'spolvero)
+
+(defun spolvero-on-lucido-test--update (message rows)
+  "ROWS, an alist from ids to texts, after MESSAGE: a step."
+  (pcase-exhaustive message
+    (`(put ,id ,text)
+     (spolvero-step (if (assoc id rows)
+                        (seq-map (lambda (row) (if (equal (car row) id) (cons id text) row)) rows)
+                      (append rows (list (cons id text))))))
+    (`(drop ,id) (spolvero-step (seq-remove (lambda (row) (equal (car row) id)) rows)))
+    (`(go ,id) (spolvero-step rows (spolvero-order-rest id)))
+    (`(heard ,what) (spolvero-step (append rows (list (cons "heard" (format "heard %s" what))))))))
+
+(defun spolvero-on-lucido-test--view (rows)
+  "The lucido of ROWS: a heading that counts them, and a line for each, with its key."
+  (lucido-stack
+   (lucido-line :class 'heading (format "Rows (%d)" (length rows)))
+   (seq-map (pcase-lambda (`(,id . ,text))
+              (lucido-line :id id :on (lucido-on "k" "drop" (list 'drop id)) text))
+            rows)))
+
+(defconst spolvero-on-lucido-test--rows
+  (spolvero-app :init (spolvero-step '(("a" . "one") ("b" . "two") ("c" . "three")))
+                :update #'spolvero-on-lucido-test--update
+                :view #'spolvero-on-lucido-test--view
+                :subscriptions (lambda (_rows)
+                                 (list (spolvero-sub '(bell "door") (lambda (what) (list 'heard what))))))
+  "An application of rows, whose view gives a lucido.")
+
+(defun spolvero-on-lucido-test--with (app then &optional mode)
+  "Call THEN in a buffer where APP runs, in MODE if given, in the selected window."
+  ;; The source of these tests is a bell no one rings: what it says is brought by hand.
+  (let* ((spolvero-shell-sources (cons (cons 'bell (lambda (_arguments _hear) #'ignore))
+                                       spolvero-shell-sources))
+         (buffer (spolvero-shell-start (generate-new-buffer-name " spolvero-on-lucido-test") app mode)))
+    (unwind-protect
+        (save-window-excursion
+          (switch-to-buffer buffer)
+          (let ((inhibit-message t))
+            (funcall then)))
+      (kill-buffer buffer))))
+
+(defun spolvero-on-lucido-test--text ()
+  "The text of the buffer one is in, with no properties."
+  (buffer-substring-no-properties (point-min) (point-max)))
+
+(ert-deftest spolvero-on-lucido-shows-the-view ()
+  "The buffer has the text of the lucido the view gives of the model, in a mode made of Lucido's."
+  (spolvero-on-lucido-test--with
+   spolvero-on-lucido-test--rows
+   (lambda ()
+     (should (equal (spolvero-on-lucido-test--text) "Rows (3)\none\ntwo\nthree\n"))
+     (should (derived-mode-p 'spolvero-shell-mode))
+     (should (derived-mode-p 'lucido-mode))
+     (should (equal (get-text-property (point-min) 'face) '(bold)))
+     ;; The top of the window is for the names of columns, and here there are none.
+     (should (equal header-line-format nil)))))
+
+(ert-deftest spolvero-on-lucido-a-key-sends-its-message ()
+  "A key of a node is pressed, its message is taken in, and the view is shown again."
+  (spolvero-on-lucido-test--with
+   spolvero-on-lucido-test--rows
+   (lambda ()
+     (search-forward "tw")
+     (should (eq (key-binding "k") 'lucido-press))
+     (execute-kbd-macro (kbd "k"))
+     (should (equal (spolvero-shell-model (current-buffer)) '(("a" . "one") ("c" . "three"))))
+     (should (equal (spolvero-on-lucido-test--text) "Rows (2)\none\nthree\n"))
+     ;; One's line is gone: one is on what is left nearest to it.
+     (should (looking-at-p "three"))
+     ;; What a person does by pressing it, said by who has no keyboard.
+     (spolvero-shell-key "k")
+     (should (equal (spolvero-on-lucido-test--text) "Rows (1)\none\n"))
+     ;; On the heading k is no key of the page.
+     (goto-char (point-min))
+     (should-error (spolvero-shell-key "k") :type 'user-error))))
+
+(ert-deftest spolvero-on-lucido-an-order-says-where-to-rest ()
+  "The update says on which node one is to rest: one is on its line."
+  (spolvero-on-lucido-test--with
+   spolvero-on-lucido-test--rows
+   (lambda ()
+     (spolvero-shell-send (current-buffer) '(go "c"))
+     (should (looking-at-p "three"))
+     (should (equal (window-point) (point)))
+     ;; A node that is not there moves nothing.
+     (spolvero-shell-send (current-buffer) '(go "z"))
+     (should (looking-at-p "three")))))
+
+(ert-deftest spolvero-on-lucido-hears-and-is-written-again ()
+  "What a source says is told, and g writes the page whole."
+  (spolvero-on-lucido-test--with
+   spolvero-on-lucido-test--rows
+   (lambda ()
+     (spolvero-shell-hear (current-buffer) '(bell "door") "ring")
+     (should (equal (spolvero-on-lucido-test--text) "Rows (4)\none\ntwo\nthree\nheard ring\n"))
+     (let ((inhibit-read-only t))
+       (goto-char (point-min))
+       (insert "scribble\n"))
+     (revert-buffer)
+     (should (equal (spolvero-on-lucido-test--text) "Rows (4)\none\ntwo\nthree\nheard ring\n")))))
+
+(defvar-keymap spolvero-on-lucido-test-mode-map
+  :doc "A key of a mode of one's own, and one that a node has too."
+  "x" #'ignore
+  "k" #'ignore)
+
+(define-derived-mode spolvero-on-lucido-test-mode spolvero-shell-mode "Rows"
+  "A mode of one's own, for the tests.")
+
+(ert-deftest spolvero-on-lucido-a-mode-of-one-s-own ()
+  "The keys of a mode made of the shell's are under those of the nodes."
+  (spolvero-on-lucido-test--with
+   spolvero-on-lucido-test--rows
+   (lambda ()
+     (should (derived-mode-p 'spolvero-on-lucido-test-mode))
+     (should (eq (key-binding "x") 'ignore))
+     (should (eq (key-binding "k") 'ignore))
+     (search-forward "tw")
+     (should (eq (key-binding "k") 'lucido-press))
+     (should (eq (key-binding (kbd "TAB")) 'lucido-toggle)))
+   #'spolvero-on-lucido-test-mode))
+
+(ert-deftest spolvero-on-lucido-a-view-gives-a-page-or-a-lucido ()
+  "What a view gives is a lucido or, for now, a page: anything else is refused."
+  (let ((showing (lambda (value) (spolvero-app :init (spolvero-step nil)
+                                               :update (lambda (_ model) (spolvero-step model))
+                                               :view (lambda (_) value)))))
+    (should (equal (spolvero-app-page (funcall showing (lucido-line "a")) nil) '(line nil "a")))
+    (should (equal (spolvero-app-page (funcall showing spolvero-page-empty) nil) spolvero-page-empty))
+    (should-error (spolvero-app-page (funcall showing 7) nil) :type 'wrong-type-argument)
+    (should-error (spolvero-app-page (funcall showing '(stack nil "a")) nil) :type 'wrong-type-argument)
+    (should-error (spolvero-app-page (funcall showing (lucido-span "a")) nil) :type 'wrong-type-argument)))
+
+(defconst spolvero-on-lucido-test--faithful
+  (sinopia-law 'spolvero-on-lucido-shows-what-the-model-says
+               "After any messages the buffer has the text of the lucido of the model they leave."
+               (list (sinopia-gen-list
+                      (sinopia-gen-one-of
+                       (list (sinopia-gen-map (lambda (arguments) (cons 'put arguments))
+                                              (sinopia-gen-tuple
+                                               (list (sinopia-gen-element '("a" "b" "c" "d"))
+                                                     (sinopia-gen-string "ab è"))))
+                             (sinopia-gen-map (lambda (id) (list 'drop id))
+                                              (sinopia-gen-element '("a" "b" "c" "d")))
+                             (sinopia-gen-map (lambda (id) (list 'go id))
+                                              (sinopia-gen-element '("a" "c" "z")))))))
+               (lambda (messages)
+                 (spolvero-on-lucido-test--with
+                  spolvero-on-lucido-test--rows
+                  (lambda ()
+                    (seq-do (lambda (message) (spolvero-shell-send (current-buffer) message)) messages)
+                    (equal (spolvero-on-lucido-test--text)
+                           (lucido-text
+                            (spolvero-on-lucido-test--view
+                             (spolvero-step-model
+                              (spolvero-app-run spolvero-on-lucido-test--rows messages))))))))))
+
+(sinopia-law-ert spolvero-on-lucido-test--faithful)
+
+(provide 'spolvero-on-lucido-test)
+;;; spolvero-on-lucido-test.el ends here

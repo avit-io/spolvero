@@ -17,6 +17,8 @@
 ;;; Code:
 
 (require 'spolvero-lines)
+(require 'lucido)
+(require 'lucido-buffer)
 (require 'spolvero-page)
 (require 'spolvero-layout)
 (require 'spolvero-app)

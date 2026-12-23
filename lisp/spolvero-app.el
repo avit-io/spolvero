@@ -46,6 +46,7 @@
 (require 'sinopia-effect)
 (require 'sinopia-steps)
 (require 'spolvero-page)
+(require 'lucido)
 
 ;;;; The orders, and the step
 
@@ -146,11 +147,14 @@ carried out: it is what the application says, with no buffer and no world."
                 (apply #'spolvero-step (spolvero-step-model from) (spolvero-step-orders from)))))
 
 (defun spolvero-app-page (app model)
-  "The page APP shows of MODEL.
-A view that gives no page is refused: (wrong-type-argument spolvero-page IT)."
-  (let ((page (funcall (spolvero-app-view app) model)))
-    (spolvero-page-lines page)
-    page))
+  "What APP shows of MODEL: a lucido, which is what a view gives.
+For now a view may give a page of before instead (`spolvero-page'): the two
+are told apart by their shape.  What is neither, or is a lucido that is not well
+made, is refused: (wrong-type-argument lucido IT), or of spolvero-page."
+  (let ((shown (funcall (spolvero-app-view app) model)))
+    (cond ((eq (car-safe shown) 'page) (spolvero-page-lines shown) shown)
+          ((and (lucido-p shown) (not (eq (car shown) 'span))) shown)
+          (t (signal 'wrong-type-argument (list 'lucido shown))))))
 
 ;;;; What is listened to
 
