@@ -130,6 +130,10 @@ dopo di lei e c'è ancora; se no, sulla più vicina prima.
 Con una riga che va via e il cursore sulla successiva, si preme lo
 stesso tasto tre volte di fila e si lavorano tre righe.
 
+Una cosa in più si sa di una riga, dal suo ruolo: un dettaglio è della
+riga sopra di lui, e quando va via il cursore resta su quella. È nel
+capitolo sui componenti.
+
 * Seguire la riga, o restare sul posto
 
 Un file passa da una sezione all'altra. Il cursore lo segue, o resta

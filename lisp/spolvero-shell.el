@@ -27,6 +27,10 @@
 ;; it runs, and killing the buffer stops it.  What a plan says is said in the echo area; a
 ;; person it asks answers in the minibuffer.
 ;;
+;; An application that has gestures of its own, commands of Emacs it had before, gives a mode
+;; made of `spolvero-shell-mode': its keys are under those of the page, and it may paint its
+;; own way (`spolvero-shell-paint-function').
+;;
 ;; What an application listens to is said by its model (`spolvero-app-subscriptions').  After
 ;; every turn the shell ends the sources the model has no more and begins the new ones; how one
 ;; begins to listen to a source is in `spolvero-shell-sources', where who has a source of its
@@ -41,6 +45,7 @@
 ;;; Code:
 
 (require 'cl-lib)
+(require 'derived)
 (require 'seq)
 (require 'subr-x)
 (require 'sinopia-sum)
@@ -70,6 +75,13 @@ An application says what a piece of text means; this says how that looks."
   :type '(alist :key-type symbol :value-type face))
 
 (defvar spolvero-shell-mode-map)
+
+(defvar-local spolvero-shell-paint-function #'spolvero-shell-paint
+  "The function that makes of a line the string written for it in this buffer.
+It is called with the line, the alist of the faces of the tones and that of the
+roles, and gives a string with no newline: see `spolvero-shell-paint', which it
+is if a mode does not say otherwise.  A mode of one's own sets it to paint what
+the tones do not say.")
 
 (defvar-local spolvero-shell--app nil "The application of this buffer.")
 (defvar-local spolvero-shell--model nil "Its model, now.")
@@ -162,10 +174,11 @@ rest on.  The line is known by its number: it is the page that says its id."
 (defun spolvero-shell--write (page)
   "Make this buffer show PAGE, and put each point where it rests.
 If the text is the one the shell left, only what changed is written; if someone
-else wrote in it, or the faces changed, it is written whole.  The points are
-that of the buffer and that of every window that shows it."
-  (let* ((style (list spolvero-shell-tone-faces spolvero-shell-role-faces))
-         (paint (lambda (line) (apply #'spolvero-shell-paint line style)))
+else wrote in it, or the way it is painted changed, it is written whole.  The
+points are that of the buffer and that of every window that shows it."
+  (let* ((style (list spolvero-shell-paint-function
+                      spolvero-shell-tone-faces spolvero-shell-role-faces))
+         (paint (lambda (line) (apply (car style) line (cdr style))))
          (ours (and (spolvero-shell--ours-p) (equal spolvero-shell--style style)))
          (last (or spolvero-shell--page spolvero-page-empty))
          (holders (cons 'buffer (get-buffer-window-list (current-buffer) nil t)))
@@ -192,8 +205,10 @@ that of the buffer and that of every window that shows it."
     (setq spolvero-shell--page page
           spolvero-shell--style style
           spolvero-shell--tick (buffer-chars-modified-tick))
-    ;; The keys that hold anywhere are the buffer's; those of a line are on its text.
-    (use-local-map (spolvero-shell--keymap (spolvero-page-anywhere page) spolvero-shell-mode-map))
+    ;; The keys that hold anywhere are the buffer's; those of a line are on its text.  Under
+    ;; them are those of the mode, which is the one of the shell or one made of it.
+    (use-local-map (spolvero-shell--keymap (spolvero-page-anywhere page)
+                                           (symbol-value (derived-mode-map-name major-mode))))
     (seq-mapn
      (lambda (holder id)
        (let ((rest (car (if id
@@ -380,6 +395,16 @@ It is what the shell does soon after a source speaks, and the way in for who
 drives an application without the world: a test has no clock to wait for."
   (spolvero-shell--enter buffer (spolvero-shell--hearing source heard)))
 
+(defun spolvero-shell-settle (buffer)
+  "Bring to the application of BUFFER, now, what its sources said and waits.
+What is heard is told soon after, when Emacs has done what it is doing.  This
+is for who cannot wait for that: a test, which has no turn of its own."
+  (when (buffer-live-p buffer)
+    (let ((soon (buffer-local-value 'spolvero-shell--soon buffer)))
+      (when soon
+        (cancel-timer soon)
+        (spolvero-shell--tell buffer)))))
+
 (defun spolvero-shell--tell (buffer)
   "Bring to the application of BUFFER what its sources said since the last time.
 All of it in one turn: one page is written, however many spoke."
@@ -507,22 +532,27 @@ hold where the point is are at the top of the window."
   "The page written in BUFFER last: what is seen, as a value."
   (buffer-local-value 'spolvero-shell--page buffer))
 
-(defun spolvero-shell-start (name app)
+(defun spolvero-shell-start (name app &optional mode)
   "Start the application APP in the buffer called NAME, and give the buffer.
 The buffer is not shown: see `spolvero-open'.  If it was there, what it had is
-written over, and the plans of an application that ran in it are stopped."
+written over, and the plans of an application that ran in it are stopped.
+MODE, if given, is the mode of the buffer: one made of `spolvero-shell-mode',
+with keys of its own, which are under those the page says.  A mode that is not
+made of it is refused."
   (let ((buffer (get-buffer-create name)))
     (with-current-buffer buffer
       (spolvero-shell--stop)
-      (spolvero-shell-mode)
+      (funcall (or mode #'spolvero-shell-mode))
+      (unless (derived-mode-p 'spolvero-shell-mode)
+        (signal 'wrong-type-argument (list 'spolvero-shell-mode mode)))
       (setq spolvero-shell--app app)
       (spolvero-shell--enter buffer (lambda (_model) (spolvero-app-init app))))
     buffer))
 
-(defun spolvero-open (name app)
+(defun spolvero-open (name app &optional mode)
   "Open the application APP in the buffer called NAME, and show it.
-It gives the buffer."
-  (let ((buffer (spolvero-shell-start name app)))
+It gives the buffer.  MODE is as for `spolvero-shell-start'."
+  (let ((buffer (spolvero-shell-start name app mode)))
     (pop-to-buffer-same-window buffer)
     buffer))
 

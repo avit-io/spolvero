@@ -149,10 +149,16 @@ pagina, per l'id della riga, non nel testo del buffer.
 Dove resta il punto, se stava sulla riga =id=:
 
 1. se la pagina nuova ha quella riga, lì;
-2. se no, sulla più vicina che veniva dopo di lei e c'è ancora;
-3. se no, sulla più vicina che veniva prima;
-4. se non ne resta nessuna, sulla prima della pagina nuova;
-5. su nessuna solo se la pagina nuova non ne ha.
+2. se era un dettaglio, e la sua riga c'è ancora, sulla sua riga;
+3. se no, sulla più vicina che veniva dopo di lei e c'è ancora;
+4. se no, sulla più vicina che veniva prima;
+5. se non ne resta nessuna, sulla prima della pagina nuova;
+6. su nessuna solo se la pagina nuova non ne ha.
+
+Di una riga, oltre all'id, si sa il ruolo, e un ruolo dice di chi è: un
+dettaglio (=detail-line=) è della riga (=row-line=) più vicina sopra di
+lui. Chiudere un dettaglio standoci sopra lascia sulla sua riga, non
+sulla successiva.
 
 «Seguire la riga o restare sul posto» non lo decide Spolvero. Se una riga
 che cambia sezione tiene il suo id, è la stessa riga e il punto la segue.
@@ -170,7 +176,8 @@ Leggi:
   che mandano qualcosa
 - il punto resta su una riga che c'è; sta su una riga della pagina nuova,
   e su nessuna solo se non ce n'è; se la sua è andata via è sulla più
-  vicina rimasta, dopo e poi prima
+  vicina rimasta, dopo e poi prima; ma un dettaglio la cui riga è rimasta,
+  sulla sua riga
 
 ** =spolvero-layout=: i componenti
 
@@ -330,10 +337,11 @@ Leggi:
 ** =spolvero-shell=: il guscio
 
 #+begin_example
-spolvero-open        : nome × App → buffer        ; lo apre e lo mostra
-spolvero-shell-start : nome × App → buffer        ; lo avvia, senza mostrarlo
+spolvero-open        : nome × App × [modo] → buffer   ; lo apre e lo mostra
+spolvero-shell-start : nome × App × [modo] → buffer   ; lo avvia, senza mostrarlo
 spolvero-shell-send  : buffer × messaggio → effetto   ; l'unica porta
 spolvero-shell-hear  : buffer × Source × sentito → effetto   ; ciò che una sorgente dice, subito
+spolvero-shell-settle : buffer → effetto          ; racconta adesso ciò che aspettava
 spolvero-shell-listening : buffer → List Source   ; ciò che sta ascoltando
 spolvero-shell-sources   : tag → (ciò-che-serve × senti → finisci)   ; come si comincia ad ascoltare
 spolvero-shell-key   : tasto → effetto            ; ciò che il tasto manda dov'è il punto
@@ -344,6 +352,7 @@ spolvero-shell-id-at : posizione × [buffer] → id | nil
 spolvero-shell-paint : Line × toni × ruoli → stringa
 spolvero-shell-hints : Page × (id | nil) → stringa   ; i tasti che valgono lì, per una persona
 spolvero-shell-tone-faces, -role-faces : la faccia di ogni tono e di ogni ruolo
+spolvero-shell-paint-function : chi dipinge una riga, in questo buffer
 #+end_example
 
 C'è una porta sola. Un tasto, la fine di un comando, chiunque abbia un
@@ -369,6 +378,12 @@ keymap del buffer. Un tasto che la riga non ha cade su ciò che vale
 ovunque, e poi su Emacs: muoversi, cercare e uscire non sono rifatti. Su
 quale riga è il punto lo dice il numero della riga, e l'id lo dice la
 pagina.
+
+Chi ha già dei gesti suoi, comandi di Emacs che aveva prima, dà un /modo
+suo/, fatto da =spolvero-shell-mode=: i suoi tasti stanno sotto quelli che
+la pagina dice. Un'applicazione può così tenere i comandi che ha, e
+passare alla pagina un tasto alla volta. E può dipingere a modo suo
+(=spolvero-shell-paint-function=), ciò che i toni non dicono.
 
 Un comando lo esegue =sinopia-effect-perform-later=: Emacs resta libero,
 e uccidere il buffer lo ferma. Ciò che il piano dice va nell'area di eco;
