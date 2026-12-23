@@ -17,45 +17,9 @@
 (require 'subr-x)
 (require 'sinopia-law)
 (require 'lucido)
+(require 'lucido-pages (expand-file-name "lucido-pages.el" (file-name-directory (or load-file-name ""))))
 
 ;;;; A page: the list of Ponteggio
-
-(defconst lucido-test--sections
-  '(("/work/api/" "api  /work/api/  ! 1"
-     (("1" ["b" "claude" "terminale" "" "* lavora" "2 aiutanti · Edit: src/a.el"]
-       (("detto" "fix it" "and test it") ("fa" "Edit: src/a.el")))
-      ("2" ["claude<2>" "claude" "testo" "" "! aspetta" "Bash: make test"]
-       (("chiede" "Bash: make test" "make lint")))))
-    ("/work/web/" "web  /work/web/"
-     (("3" ["qwen" "qwen" "testo" "worktree" "~ uscito" "Fixed."] nil))))
-  "What Ponteggio has of its agents: (SPACE TITLE ROWS), a row (ID CELLS DETAIL).")
-
-(defun lucido-test--detail (detail)
-  "The rows of DETAIL, (LABEL . LINES): the label is on the first."
-  (seq-map-indexed (lambda (text place) (lucido-row (if (= place 0) (car detail) "") text))
-                   (cdr detail)))
-
-(defun lucido-test--garzone (row)
-  "The fold of ROW, (ID CELLS DETAIL): its cells, and under them its detail."
-  (seq-let (id cells detail) row
-    (lucido-fold :id id :open nil
-                  :on (list (lucido-on "RET" "vai" (list 'go id))
-                            (lucido-on "k" "chiudi" (list 'close id)))
-                  (lucido-row cells)
-                  (and detail (lucido-table (seq-map #'lucido-test--detail detail))))))
-
-(defun lucido-test--section (section)
-  "The fold of SECTION, (SPACE TITLE ROWS): its title, and under it its agents."
-  (seq-let (space title rows) section
-    (lucido-fold :id space
-                  :on (lucido-on "RET" "apri la cartella" (list 'directory space))
-                  (lucido-line :class 'heading title)
-                  (seq-map #'lucido-test--garzone rows))))
-
-(defun lucido-test--list (sections)
-  "The list of Ponteggio, of SECTIONS: this is all of its view."
-  (lucido-table :columns '("Garzone" "Agente" "Canale" "Dove" "Stato" "In breve")
-                 (seq-map #'lucido-test--section sections)))
 
 (ert-deftest lucido-page-list ()
   "The list: sections, rows in columns across them, a detail in columns of its own."
@@ -133,32 +97,44 @@
                    '((("/work/api/" "2") . t))))
     (should (equal (lucido-toggled list path nil) nil))))
 
-;;;; A page: a status, sections in sections
+;;;; Where one rests, when the line one was on is gone
 
-(defun lucido-test--status ()
-  "A status as Magit shows one: what changed, file by file, and the last commits."
-  (lucido-stack
-   (lucido-line "Head:   " (lucido-span :class 'branch "main") "  la pagina è un albero")
-   (lucido-line)
-   (lucido-section
-    'unstaged "Unstaged changes (2)"
-    (lucido-fold :id "lisp/lucido.el"
-                  :on (lucido-on "s" "stage" '(stage "lisp/lucido.el"))
-                  (lucido-line "modified   lisp/lucido.el")
-                  (lucido-fold :id 1
-                                (lucido-line :class 'hunk "@@ -1,3 +1,4 @@")
-                                (lucido-line :class 'context " (require 'seq)")
-                                (lucido-line :class 'added "+(require 'subr-x)")))
-    (lucido-fold :id "README.md" :open nil
-                  :on (lucido-on "s" "stage" '(stage "README.md"))
-                  (lucido-line "modified   README.md")
-                  (lucido-line :class 'hunk "@@ -1 +1 @@")))
-   (lucido-line)
-   (lucido-section
-    'recent "Recent commits"
-    (lucido-table
-     (lucido-row (lucido-span :class 'hash "3089178") "Merge pull request #6")
-     (lucido-row (lucido-span :class 'hash "dfd6725") "Merge pull request #5")))))
+(defun lucido-test--rests (olds news place)
+  "The text of the line of NEWS one rests on, having been on PLACE of OLDS."
+  (let ((rest (lucido-rest olds news place)))
+    (and rest (string-trim (lucido-laid-text (nth rest news))))))
+
+(ert-deftest lucido-rest-stays-in-its-fold ()
+  "One whose line is gone is on what is left nearest to it, in the fold it was in."
+  (let* ((all (lucido-render (lucido-test--list lucido-test--sections)))
+         (on (lambda (text) (seq-position all text (lambda (laid text)
+                                                     (string-search text (lucido-laid-text laid))))))
+         (without (lambda (spaces rows details)
+                    (lucido-render (lucido-test--list
+                                    (lucido-test--some lucido-test--sections spaces rows details))))))
+    ;; The line is still there: one is on it.
+    (should (equal (lucido-test--rests all all (funcall on "make lint")) "make lint"))
+    ;; A detail goes and its agent stays: on the agent, not on what comes after.
+    (should (string-prefix-p "claude<2>"
+                             (lucido-test--rests all (funcall without nil nil '(nil)) (funcall on "make lint"))))
+    ;; The last agent of a space goes: on the line before it, in its space.  It is the last
+    ;; of the detail of the agent before: if that is closed, who shows it is on its head.
+    (should (string-prefix-p "fa "
+                             (lucido-test--rests all (funcall without nil '(t nil) nil) (funcall on "claude<2>"))))
+    ;; The first goes: on the one after it.
+    (should (string-prefix-p "claude<2>"
+                             (lucido-test--rests all (funcall without nil '(nil t) nil) (funcall on "b  "))))
+    ;; All the agents of a space go: on its title.
+    (should (string-prefix-p "api  /work/api/"
+                             (lucido-test--rests all (funcall without nil '(nil nil t) nil)
+                                                 (funcall on "claude<2>"))))
+    ;; The space goes: on what is left, the space after it.
+    (should (string-prefix-p "web  /work/web/"
+                             (lucido-test--rests all (funcall without '(nil t) nil nil) (funcall on "make lint"))))
+    ;; Nothing is left.
+    (should (equal (lucido-rest all nil (funcall on "make lint")) nil))))
+
+;;;; A page: a status, sections in sections
 
 (ert-deftest lucido-page-status ()
   "The status: a fold in a fold in a fold, and each line with what it means."
@@ -188,19 +164,6 @@
 
 ;;;; A page: a form with buttons
 
-(defun lucido-test--form ()
-  "A form: what one is about to open, a button to change each thing, and to go on."
-  (lucido-stack
-   (lucido-line :class 'heading "Nuovo garzone")
-   (lucido-table
-    (lucido-row "Agente" "claude" (lucido-button "cambia" "cambia agente" '(ask agent)))
-    (lucido-row "Cartella" "~/src/api/" (lucido-button "cambia" "cambia cartella" '(ask folder)))
-    (lucido-row "Worktree" "no" (lucido-button "sì" "su un worktree" '(worktree t))))
-   (lucido-line)
-   (lucido-line (lucido-button "Apri" "apri il garzone" '(open))
-                 "  "
-                 (lucido-button "Annulla" "lascia" '(leave)))))
-
 (ert-deftest lucido-page-form ()
   "The form: a button is a stretch of a line, and RET holds on it, not beside it."
   (let* ((form (lucido-test--form))
@@ -224,15 +187,6 @@
                    '(button)))))
 
 ;;;; A page: a long log
-
-(defun lucido-test--log (count)
-  "A log of COUNT answers, the oldest first: who answered, and under it what."
-  (lucido-stack
-   (seq-map (lambda (n)
-              (lucido-fold :id n
-                            (lucido-line (format "%04d  garzone-%d" n (% n 3)))
-                            (lucido-line (format "risposta %d" n))))
-            (number-sequence 1 count))))
 
 (ert-deftest lucido-page-log ()
   "The log: a stack of what has an id, as long as one likes."
@@ -265,54 +219,11 @@
 
 ;;;; The laws
 
-(defun lucido-test--gen-inline ()
-  "A generator of what is on a line: a text, or a span of texts."
-  (sinopia-gen-one-of
-   (list (sinopia-gen-string "ab è")
-         (sinopia-gen-map (pcase-lambda (`(,text ,texts)) (lucido-span :class 'good text texts))
-                          (sinopia-gen-tuple (list (sinopia-gen-string "ab")
-                                                   (sinopia-gen-list (sinopia-gen-string "ab"))))))))
-
-(defun lucido-test--gen-leaf ()
-  "A generator of a line, or of a row."
-  (sinopia-gen-one-of
-   (list (sinopia-gen-map #'lucido-line (sinopia-gen-list (lucido-test--gen-inline)))
-         (sinopia-gen-map #'lucido-row (sinopia-gen-list (lucido-test--gen-inline))))))
-
-(defun lucido-test--gen (depth)
-  "A generator of lucidi at most DEPTH deep: stacks, tables and folds of them."
-  (if (= depth 0)
-      (lucido-test--gen-leaf)
-    (let ((children (sinopia-gen-list (lucido-test--gen (1- depth)))))
-      (sinopia-gen-one-of
-       (list (lucido-test--gen-leaf)
-             (sinopia-gen-map #'lucido-stack children)
-             (sinopia-gen-map (lambda (children) (lucido-table :columns '("a" "bb") children)) children)
-             (sinopia-gen-map #'lucido-table children)
-             (sinopia-gen-map (pcase-lambda (`(,open ,head ,body)) (lucido-fold :open open head body))
-                              (sinopia-gen-tuple (list (sinopia-gen-element '(t nil))
-                                                       (lucido-test--gen-leaf)
-                                                       children))))))))
-
-(defun lucido-test--folds (node path)
-  "The paths of the folds in NODE, which is at PATH."
-  (and (consp node)
-       (append (and (eq (car node) 'fold) (list path))
-               (seq-mapcat #'identity
-                           (seq-map-indexed
-                            (lambda (child place)
-                              (lucido-test--folds child (append path (list (lucido-step child place)))))
-                            (lucido-children node))))))
-
-(defun lucido-test--under-p (path above)
-  "Whether PATH is ABOVE or under it."
-  (equal (seq-take path (length above)) above))
-
 (defun lucido-test--starts (laid)
   "The columns where the cells of the row LAID begin, counted from the first.
 What is of the row itself is what fills; what is of a node in it is a cell."
   (let ((starts (car (seq-reduce
-                      (pcase-lambda (`(,starts ,column ,in-cell) `(,text ,_ ,path))
+                      (pcase-lambda (`(,starts ,column ,in-cell) `(,text ,_ ,path ,_))
                         (let ((cell (not (equal path (lucido-laid-path laid)))))
                           (list (if (and cell (not in-cell)) (append starts (list column)) starts)
                                 (+ column (string-width text))
@@ -321,7 +232,7 @@ What is of the row itself is what fills; what is of a node in it is a cell."
     (seq-map (lambda (start) (- start (car starts))) starts)))
 
 (defun lucido-test--table-of (lucido path)
-  "The path of the table the node at PATH of CARTONE is in: a list of it, or nil."
+  "The path of the table the node at PATH of LUCIDO is in: a list of it, or nil."
   (let* ((along (lucido-along lucido path))
          (place (seq-position (reverse (butlast along)) 'table
                               (lambda (node tag) (eq (car-safe node) tag)))))
@@ -357,16 +268,18 @@ What is of the row itself is what fills; what is of a node in it is a cell."
                (lucido-render lucido)))))))
    (sinopia-law
     'lucido-every-line-is-of-a-node
-    "Each line written, and each piece of it, is of a node of the lucido; a line is one line."
+    "Each line written, and each piece of it, is of a node of the lucido, and has its keys; a line is one line."
     (list (lucido-test--gen 2))
     (lambda (lucido)
       (seq-every-p
        (lambda (laid)
          (and (lucido-along lucido (lucido-laid-path laid))
               (not (string-search "\n" (lucido-laid-text laid)))
-              (seq-every-p (pcase-lambda (`(,_ ,_ ,path))
+              (seq-every-p (pcase-lambda (`(,_ ,_ ,path ,keys))
                              (and (lucido-along lucido path)
-                                  (lucido-test--under-p path (lucido-laid-path laid))))
+                                  (lucido-test--under-p path (lucido-laid-path laid))
+                                  ;; And the keys it has are those that hold at its path.
+                                  (equal keys (lucido-keys lucido path))))
                            (lucido-laid-pieces laid))))
        (lucido-render lucido))))
    (sinopia-law
@@ -391,6 +304,24 @@ What is of the row itself is what fills; what is of a node in it is a cell."
                                 (equal (seq-take (cdr one) both) (seq-take (cdr other) both)))))
                         tabled))
          tabled))))
+   (sinopia-law
+    'lucido-rest-is-on-what-is-left
+    "One rests on one's line if it is still there; otherwise on a line that is; on none only if none is."
+    (list (sinopia-gen-list (sinopia-gen-element '(t nil)))
+          (sinopia-gen-list (sinopia-gen-element '(t nil)))
+          (sinopia-gen-list (sinopia-gen-element '(t nil)))
+          (sinopia-gen-nat))
+    (lambda (spaces rows details n)
+      (let* ((olds (lucido-render (lucido-test--list lucido-test--sections)))
+             (news (lucido-render (lucido-test--list
+                                   (lucido-test--some lucido-test--sections spaces rows details))))
+             (place (% n (length olds)))
+             (paths (seq-map #'lucido-laid-path news))
+             (rest (lucido-rest olds news place)))
+        (cond ((member (lucido-laid-path (nth place olds)) paths)
+               (equal (lucido-laid-path (nth rest news)) (lucido-laid-path (nth place olds))))
+              ((null news) (null rest))
+              (t (and rest (nth rest news) t))))))
    (sinopia-law
     'lucido-looking-at-nothing-changes-nothing
     "What a person chose for a fold that is not there changes no line."

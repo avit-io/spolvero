@@ -1,0 +1,337 @@
+#+title: Decisioni
+#+subtitle: Che cosa si è scelto, perché, e che cosa si è lasciato
+
+Ogni scelta ha una voce: che cosa, perché, che cosa si è scartato. Che cosa
+Spolvero e Lucido /sono/ sta in =design.org= e =lucido.org=; qui c'è il
+perché. Una voce non si corregge: se una scelta cambia, se ne aggiunge
+un'altra che dice quale supera.
+
+Dove una voce dice «provato» si è chiesto a Emacs (29.3, in batch) che cosa
+fa; dove dice «non provato», no.
+
+* Il linguaggio
+
+** La view dà un albero, non righe (2026-12-23)
+
+La view di un'applicazione dà un lucido: un albero di nodi. Prima dava una
+pagina, una lista piatta di righe, ognuna con un id che era una stringa.
+
+Perché: portare su Spolvero l'elenco di Ponteggio costava più che scriverlo
+su =tabulated-list= (circa 250 righe contro 200, più cinque ritocchi a
+Spolvero). Tutto il lavoro in più veniva da lì: id inventati e
+decodificati, regole a parte per dire di chi è una riga, aprire e chiudere
+riscritto, componenti che non calzavano e sotto di loro solo righe nude.
+Un design che chiede più fatica che farne a meno è sbagliato.
+
+Scartato: aggiungere a Spolvero un ritocco per ogni cosa che mancava (un
+modo proprio, una funzione per dipingere, una regola per i dettagli). Era
+martellare: i problemi si affrontano nel design.
+
+** Il vocabolario viene dal mezzo (2026-12-23)
+
+I nodi sono sette, uno per ogni cosa che lo scrivere deve saper fare in un
+buffer: stringa, =span=, =line=, =row=, =stack=, =fold=, =table=.
+
+Perché: un buffer è testo a righe su una griglia, col cursore come fuoco.
+Due livelli bastano, righe intere e tratti di riga. Copiare i tag di HTML
+avrebbe portato cose che un buffer non ha (scatole, flussi) e lasciato
+fuori quelle che ha.
+
+Provato su quattro pagine diverse scritte per davvero (l'elenco di
+Ponteggio, uno stato alla Magit, un modulo, un log lungo): nessun nodo è
+mancato, nessuno è stato di troppo.
+
+Scartato: un nodo solo con testa e figli, come un outline. Bastava per le
+pieghe, ma una tabella è una relazione tra righe lontane, e una riga di
+celle non è una riga qualunque.
+
+** La struttura è chiusa, il significato è aperto (2026-12-23)
+
+I nodi sono quelli e non se ne aggiungono da fuori; le classi le aggiunge
+chi scrive la view.
+
+Perché: con i nodi fissi lo scrivere è definito per casi, e le leggi
+valgono per ogni lucido. Ciò che cambia da un'applicazione all'altra è che
+cosa una cosa /significa/, e quello è la classe.
+
+Scartato: tag e attributi liberi come in HTML, con chi li disegna
+registrato a parte. Nessuna legge potrebbe dire niente di un nodo che non
+conosce.
+
+Se una pagina vera non ci sta, si cambia il vocabolario qui: non si aggira
+dentro l'applicazione.
+
+** La forma del dato è quella di =dom.el= (2026-12-23)
+
+Un nodo è =(TAG ATTRIBUTI . FIGLI)=, gli attributi un'alist, un testo una
+stringa.
+
+Perché: è la forma che Emacs ha già per l'HTML. Si legge, si stampa, e chi
+conosce =dom.el= la riconosce.
+
+Scartato: le somme di Sinopia, =(tag campo…)= a campi fissi. Un nodo ha
+figli quanti ne ha, e attributi che ci sono o no.
+
+** Gli attributi prima, poi i figli; una lista di figli vale come i figli (2026-12-23)
+
+=(lucido-fold :id x :open nil TESTA CORPO…)=. Un figlio che è una lista di
+nodi vale come quei nodi; un =nil= non è un figlio.
+
+Perché: chi scrive una view fa =seq-map= sui suoi dati quasi a ogni riga.
+Senza questa regola ogni nodo sarebbe un =apply=, o un =append= di liste.
+Le parole chiave sono argomenti come quelli di =propertize= o
+=make-vtable=: portano valori, mai codice.
+
+Scartato: due liste, attributi e figli, come in Elm: in Lisp sono due
+=list= in più a ogni nodo.
+
+Da guardare: le «parti buone» dicono che un piccolo linguaggio è una macro
+anche quando lo legge una funzione. Qui tutto è Lisp e ogni nome è una
+funzione; se un giorno servisse spiegare che cosa è Lisp e che cosa no,
+questa scelta va rifatta.
+
+** =id= è un valore del dominio, e un nodo si trova per percorso (2026-12-23)
+
+L'=id= di un nodo è un valore qualunque di chi scrive la view. Il percorso
+di un nodo sono gli =id= dalla radice; chi non ha =id= vale per il suo posto
+tra i fratelli. Due fratelli non hanno lo stesso =id=.
+
+Perché: con id che erano stringhe uniche in tutta la pagina, chi scriveva
+la view doveva codificare «il terzo dettaglio del garzone 2» in una stringa
+e poi decodificarla. Col percorso, sulla riga di un dettaglio gli =id= sono
+già il cantiere e il garzone.
+
+Scartato: =id= unici in tutta la pagina, come in HTML.
+
+** Lo stato del guardare non è nel modello (2026-12-23)
+
+Aperto e chiuso stanno a parte: per percorso, le pieghe che una persona ha
+toccato. =open= dice solo come parte una piega.
+
+Perché: è come il cursore, che l'applicazione già non tiene. Se
+un'azione del dominio dipende da uno stato, sta nel modello; se cambia solo
+ciò che vedi, no. Messo nel modello, ogni applicazione riscrive lo stesso
+aprire e chiudere.
+
+Che cosa si perde: il modello da solo non basta a ricostruire lo schermo.
+
+Scartato: tutto nel modello, come in Elm puro.
+
+Non c'è ancora: l'ordine con cui l'update apre o chiude, e il messaggio di
+una piega che cambia.
+
+** Il nome è Lucido (2026-12-23)
+
+Il lucido è il ricalco su cui si buca il disegno per lo spolvero.
+
+Scartato: Cartone, che avit-io usa già.
+
+* Il testo, e come si vede
+
+** Il testo ha tutto, e come si vede non lo cambia (2026-12-23)
+
+Il testo è funzione del solo lucido. Rientri, puntini, righe nascoste non
+sono nel testo: li fa Emacs con le sue proprietà.
+
+Perché: Spolvero non riscrive le funzioni di Emacs, le combina. La prima
+stesura otteneva l'aspetto cambiando il testo: spazi per il rientro, «…»
+scritto a mano, righe tolte quando chiudi. Così una riga copiata o cercata
+non era più quella vera, e ogni cosa che Emacs sa già fare andava rifatta.
+
+** Il rientro è =line-prefix= (2026-12-23)
+
+Una riga dice quanto è in fondo; chi la mostra mette =line-prefix= (e
+=wrap-prefix=) sul suo testo.
+
+Perché: è ciò che fa =org-indent-mode=. Il testo resta quello: una riga di
+diff è =+(require …)= anche copiata.
+
+Scartato: spazi nel testo.
+
+Aperto: quanto si rientra è un'opzione sola, =lucido-indent=. Uno stato
+alla Magit non vuole rientrate le righe di un diff: va deciso con lo stile.
+
+** Una piega chiusa è un overlay invisibile (2026-12-23)
+
+Il corpo di una piega chiusa è scritto, e nascosto da un overlay con
+=invisible=, dalla fine della testa alla fine dell'ultima riga del corpo.
+
+Perché: è ciò che fa outline. I puntini li disegna Emacs
+(=buffer-invisibility-spec=), e li cambia l'utente. Aprire e chiudere non
+riscrive niente.
+
+Provato: =C-s= cerca in un testo nascosto solo se lo nasconde un overlay che
+ha =isearch-open-invisible=; senza, lo salta.
+
+Scartato: togliere il testo quando si chiude (non si può cercare, e ogni
+chiusura è una riscrittura). Scartato: =invisible= come proprietà del
+testo, che =C-s= non apre.
+
+** Chiudendo, chi era dentro va sulla testa (2026-12-23)
+
+Quando un corpo si nasconde, ogni punto che c'era dentro, del buffer e di
+ogni finestra, va all'inizio della testa.
+
+Perché: Emacs sposta fuori dal testo invisibile solo il punto della
+finestra selezionata, dopo un comando, e al bordo. Le altre finestre
+resterebbero dentro ciò che non si vede.
+
+È un'aggiunta a ciò che Emacs fa, non una riscrittura.
+
+** I nomi delle colonne stanno nella header line (2026-12-23)
+
+I nomi della tabella che è l'intera pagina stanno nella header line, dopo
+=header-line-indent=. Quelli di una tabella interna sono una riga del
+testo.
+
+Perché: è ciò che fanno =tabulated-list= e =vtable=. Resta ferma mentre
+scorri, e ce n'è una per finestra: perciò vale per una tabella sola, quella
+più esterna.
+
+Conseguenza: i suggerimenti dei tasti, che Spolvero metteva lì, non ci
+sono più. Erano un'invenzione: vedi «I tasti».
+
+** Le larghezze con le parole di =vtable= (2026-12-23)
+
+Una colonna è larga quanto la sua cella più larga o il suo nome; =:columns=
+può dire =:width=, =:min-width=, =:max-width=. Una cella più larga è
+tagliata, con «…».
+
+Perché: sono le parole che Emacs ha già per questo. Contano anche le righe
+sotto una piega chiusa, che sono nel testo: aprendo niente si sposta.
+
+Limite: il taglio è nel testo, come in =tabulated-list=. Il resto della
+cella non è nel buffer.
+
+** Le classi sono facce, non =category= (2026-12-23)
+
+La faccia di un tratto è la lista delle facce delle sue classi, la più
+interna per prima. Una classe ha la faccia che dice =lucido-faces=, oppure
+è già il nome di una faccia.
+
+Perché: Emacs unisce da sé una lista di facce, e le facce sono già ciò che
+un tema cambia.
+
+Supera ciò che si era detto prima di provarlo, cioè usare =category=.
+Scartato perché un carattere ha una =category= sola: di due classi una
+dentro l'altra ne varrebbe una. E il foglio di stile sarebbe stato nelle
+proprietà di simboli globali come =heading=, in comune con chiunque.
+=category= resta dove calza: per i pulsanti.
+
+** I tasti sono una keymap sul testo, ogni binding col suo nome (2026-12-23)
+
+Il testo di un nodo ha la proprietà =keymap=, con i tasti che valgono lì.
+Ogni tasto è legato a =("nome" . lucido-press)=: il nome è dove Emacs tiene
+il nome di un binding.
+
+Perché: così i tasti sono di Emacs: =C-h k= li trova, il mouse li segue, e
+ciò che non è legato lì cade al modo e poi a Emacs.
+
+Provato: =describe-map= di un binding così mostra il comando,
+=lucido-press=, e non il nome. Non provato: che which-key mostri il nome
+(non c'è in Emacs 29.3).
+
+Scartato: un comando per ogni nome, come simbolo non internato. =C-h b=
+direbbe «chiudi», ma due keymap uguali non sarebbero più =equal= (provato),
+e ogni riga sembrerebbe cambiata a ogni giro. Scartato: gli stessi simboli
+in un obarray a parte. Sarebbero comandi fatti mentre il programma gira,
+senza un posto dove leggerli: delle «parti buone», di ogni nome si deve
+poter dire da dove viene.
+
+Limite: =C-h b= elenca =lucido-press= per ogni tasto di un nodo.
+
+** Un tasto vale dove Emacs dice (2026-12-23)
+
+Le proprietà stanno sul testo, non sugli a capo, con l'appiccicosità che
+Emacs dà da sé. =lucido-here= e =lucido-press= guardano come guarda Emacs:
+il carattere sotto il cursore, o quello prima sulla stessa riga.
+
+Provato: sotto il cursore vale la keymap del carattere che segue; alla fine
+della riga, quella del carattere che precede.
+
+Scartato: le proprietà anche sull'a capo, con =rear-nonsticky=. Sarebbe
+esatto, ma gli a capo li scrive chi scrive le righe, senza proprietà: e una
+riga vuota tenuta com'era potrebbe avere quelle vecchie.
+
+Limiti: su una riga vuota i tasti dei nodi in cui sta non valgono. Un tratto
+con un tasto, seguito da testo che non ne ha nessuno, vale ancora una
+posizione oltre la sua fine.
+
+** Un pulsante è un pulsante di Emacs (2026-12-23)
+
+Un tratto di classe =button= ha le proprietà di un pulsante
+(=category default-button=): =RET=, il click, =forward-button=.
+
+Provato: una proprietà =keymap= esplicita nasconde quella che viene dalla
+=category=. Perciò la keymap dei tasti del nodo ha =button-map= sotto.
+
+** =TAB= apre e chiude; =n= e =p= sono la riga dopo e prima (2026-12-23)
+
+Perché: sono le convenzioni di un elenco di Emacs, di Magit e di Org.
+=special-mode= non ha =n= e =p=.
+
+=TAB= vale per la piega di cui si è sulla testa; dentro un corpo, per la
+piega in cui si è. Su una testa senza niente sotto, lo dice: non chiude la
+piega più fuori, che sarebbe una sorpresa.
+
+Scartato: =TAB= come =forward-button=, che è la convenzione dei buffer di
+aiuto. In una pagina con pieghe vince la piega; ai pulsanti si arriva
+muovendosi.
+
+* Scrivere e aggiornare
+
+** Si scrive per righe, e l'ultima ha il suo a capo (2026-12-23)
+
+Da un lucido al successivo si scrivono le righe che cambiano
+(=spolvero-lines-edit=), e il testo cambia in un posto solo,
+=sinopia-edit-apply=. Dopo ogni riga c'è un a capo.
+
+Perché: il confronto per righe c'era già, con le sue leggi, e confronta
+anche le proprietà. L'a capo finale è la convenzione di Emacs per un
+elenco.
+
+Non ancora: confrontare per =id=, che saprebbe che una riga si è spostata
+invece di toglierla e rimetterla.
+
+** Dove si resta quando la riga sparisce: nella piega (2026-12-23)
+
+Un punto la cui riga c'è ancora è su quella, alla sua colonna. Se è
+sparita, resta nella piega in cui era: sulla riga più vicina dopo, o prima,
+o sulla testa; se è sparita anche la piega, lo stesso in quella più fuori
+(=lucido-rest=).
+
+Perché: tolto un garzone resti nel suo cantiere, tolto un dettaglio resti
+sul suo garzone. Sono cose che la pagina piatta non sapeva, e per cui
+servivano regole a parte.
+
+Scartato: lasciare il punto dove lo lascia Emacs dopo la modifica.
+Provato: dipende da quali righe il confronto riscrive. Tolto un garzone col
+nome più lungo, la colonna si stringe, tutte le righe cambiano, e il punto
+finisce all'inizio del blocco riscritto. Scartato: la riga dopo in tutta la
+pagina, che per l'ultimo garzone è il titolo del cantiere seguente.
+
+** Chi ascolta lo dice il buffer (2026-12-23)
+
+Un tasto di un nodo manda il suo messaggio a =lucido-send-function=. Se non
+c'è, il tasto è rifiutato.
+
+Perché: un lucido in un buffer non sa che cos'è un'applicazione. Sarà
+Spolvero a mettersi lì.
+
+* Le prove
+
+** =lucido-seen= dice ciò che si vede (2026-12-23)
+
+Una funzione dà, come stringa, ciò che Emacs disegnerebbe: i nomi, le
+righe non nascoste, rientrate, col segno di chiuso.
+
+Perché: in batch non c'è una finestra. Le pagine di prova si confrontano
+con questo.
+
+È un modello di ciò che fa Emacs, non Emacs.
+
+** Della parte di Emacs ci si fida (2026-12-23)
+
+Le prove chiedono a Emacs ciò che risponderebbe a una persona: quale
+comando ha un tasto qui, se questo carattere si vede, che pulsante c'è. Che
+poi lo disegni così è di Emacs, e non si prova.
