@@ -24,8 +24,10 @@
 ;; The point is not in the page, and not in the model.  It is Emacs's, as moving it is; what
 ;; is said here is on which line it rests, by the id of the line and by nothing else.  If the
 ;; line is still there the point stays on it.  If it is gone, it rests on the nearest line that
-;; was after it and is still there, or else before it.  Whether a line that moved is the same
-;; line is said by whoever gives the ids: the same id, the same line.
+;; was after it and is still there, or else before it.  One thing more is known of a line, by
+;; its role: a detail is of the row above it, and when it goes the point is left on its row.
+;; Whether a line that moved is the same line is said by whoever gives the ids: the same id,
+;; the same line.
 
 ;;; Code:
 
@@ -234,17 +236,32 @@ the line, and then those of anywhere whose key the line does not have: what
 
 ;;;; Where the point rests
 
+(defun spolvero-page--row-of (page id)
+  "The id of the row the line ID of PAGE is a detail of: a maybe.
+A detail is of the nearest row above it.  It is nil if the line is no detail,
+if no row is above it, or if the point cannot rest on that row."
+  (let* ((lines (spolvero-page-lines page))
+         (place (seq-position lines id (lambda (line id) (equal (spolvero-line-id line) id))))
+         (role (lambda (line) (car (nth 1 line)))))
+    (and place
+         (eq (funcall role (nth place lines)) 'detail-line)
+         (let ((row (seq-find (lambda (line) (eq (funcall role line) 'row-line))
+                              (reverse (seq-take lines place)))))
+           (and row (spolvero-line-id row) (list (spolvero-line-id row)))))))
+
 (defun spolvero-page-rest (old new id)
   "The id of the line of NEW the point rests on, if it rested on ID in OLD.
-It is a maybe.  If NEW has a line with ID, it is that one.  Otherwise it is
-the nearest line after it in OLD that NEW still has; or the nearest before it;
-or, if none is left, the first line of NEW the point can rest on.  It is nil
-only if NEW has no line the point can rest on."
+It is a maybe.  If NEW has a line with ID, it is that one.  Otherwise, if it
+was a detail and NEW still has its row, the row: the details are of the row
+above them.  Otherwise the nearest line after it in OLD that NEW still has; or
+the nearest before it; or, if none is left, the first line of NEW the point can
+rest on.  It is nil only if NEW has no line the point can rest on."
   (let* ((olds (spolvero-page-ids old))
          (news (spolvero-page-ids new))
          (place (seq-position olds id))
          (found (seq-find (lambda (candidate) (member candidate news))
                           (append (list id)
+                                  (spolvero-page--row-of old id)
                                   (and place (nthcdr (1+ place) olds))
                                   (and place (reverse (seq-take olds place)))
                                   news))))

@@ -279,6 +279,26 @@ And when its buffer is killed it listens to none: no timer is left, and no hook.
           (should (equal (nth 1 (spolvero-shell-model buffer)) 2)))
       (kill-buffer buffer))))
 
+(ert-deftest spolvero-shell-settles-what-was-heard ()
+  "An example: who cannot wait asks that what was heard be told now; then nothing waits."
+  (let ((buffer (spolvero-listen-test--start spolvero-listen-test--ear))
+        (timers (length timer-list)))
+    (unwind-protect
+        (progn
+          (spolvero-shell-send buffer
+                               (list 'listen (list (spolvero-hook 'spolvero-listen-test-functions))))
+          (run-hook-with-args 'spolvero-listen-test-functions 'a)
+          (run-hook-with-args 'spolvero-listen-test-functions 'b)
+          (should (equal (nth 1 (spolvero-shell-model buffer)) 0))
+          (spolvero-shell-settle buffer)
+          (should (equal (nth 1 (spolvero-shell-model buffer)) 1))
+          ;; It was told: no timer is left to tell it again.
+          (should (= (length timer-list) timers))
+          (spolvero-shell-settle buffer)
+          (spolvero-listen-test--settle)
+          (should (equal (nth 1 (spolvero-shell-model buffer)) 1)))
+      (kill-buffer buffer))))
+
 (ert-deftest spolvero-shell-hears-a-hook-of-its-buffer-alone ()
   "An example: a hook asked for the buffer of the application is heard there, and not elsewhere."
   (let* ((hook (spolvero-hook 'spolvero-listen-test-functions t))

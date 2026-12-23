@@ -102,6 +102,18 @@ chiude, chiederne un'altra chiude la prima.
 #+RESULTS:
 : (("api") nil ("checkout"))
 
+I dettagli sono della loro voce. Se il cursore è su un dettaglio e la
+voce si chiude, resta sulla voce, non sulla riga dopo:
+
+#+begin_src emacs-lisp :results value verbatim
+(spolvero-page-rest (spolvero-layout-page (servizi '("api")))
+                    (spolvero-layout-page (servizi nil))
+                    "api/2")
+#+end_src
+
+#+RESULTS:
+: ("api")
+
 * Una sezione
 
 Una /sezione/ è una riga su cui il cursore può stare e, sotto, se è

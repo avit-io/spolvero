@@ -705,6 +705,56 @@ The model is the new one: a message that makes it one that can be shown shows it
           (should (equal said '("zero"))))
       (kill-buffer buffer))))
 
+;;;; The shell: a mode of one's own
+
+(defvar spolvero-app-test--mode-did nil "What the commands of the mode of the tests did.")
+
+(defvar-keymap spolvero-app-test-mode-map
+  :doc "The keys of a mode of the tests: one of its own, and one the application has too."
+  "x" (lambda () (interactive) (push 'x spolvero-app-test--mode-did))
+  "+" (lambda () (interactive) (push 'plus spolvero-app-test--mode-did)))
+
+(define-derived-mode spolvero-app-test-mode spolvero-shell-mode "Test"
+  "A mode of the tests: it has keys of its own, and paints its own way."
+  (setq-local spolvero-shell-paint-function
+              (lambda (line tones roles)
+                (propertize (spolvero-shell-paint line tones roles) 'spolvero-app-test t)))
+  (setq header-line-format "mine"))
+
+(ert-deftest spolvero-shell-starts-in-a-mode-of-one-s-own ()
+  "An example: who has a mode of its own gives it, and its keys are under those of the page."
+  (let ((buffer (spolvero-shell-start (generate-new-buffer-name " spolvero-app-test")
+                                      spolvero-app-test--count 'spolvero-app-test-mode)))
+    (unwind-protect
+        (save-window-excursion
+          (switch-to-buffer buffer)
+          (setq spolvero-app-test--mode-did nil)
+          (should (eq major-mode 'spolvero-app-test-mode))
+          (should (derived-mode-p 'spolvero-shell-mode))
+          ;; What the mode says after the shell is what holds.
+          (should (equal header-line-format "mine"))
+          (should (get-text-property 1 'spolvero-app-test))
+          ;; A key of the mode alone; one of the line, which the mode has too; one of anywhere.
+          (execute-kbd-macro (kbd "x + 0 x"))
+          (should (equal spolvero-app-test--mode-did '(x x)))
+          (should (equal (spolvero-shell-model buffer) 0))
+          (execute-kbd-macro (kbd "+ +"))
+          (should (equal (spolvero-shell-model buffer) 2))
+          ;; Where the line has no such key, the one of the mode.
+          (goto-char (point-min))
+          (execute-kbd-macro (kbd "+"))
+          (should (equal spolvero-app-test--mode-did '(plus x x)))
+          ;; Written again, it is painted the same way.
+          (should (get-text-property (1- (point-max)) 'spolvero-app-test)))
+      (kill-buffer buffer))))
+
+(ert-deftest spolvero-shell-refuses-a-mode-that-is-not-of-an-application ()
+  (let ((name (generate-new-buffer-name " spolvero-app-test")))
+    (unwind-protect
+        (should-error (spolvero-shell-start name spolvero-app-test--count 'text-mode)
+                      :type 'wrong-type-argument)
+      (when (get-buffer name) (kill-buffer name)))))
+
 (ert-deftest spolvero-open-shows-the-buffer ()
   (save-window-excursion
     (let ((buffer (spolvero-open (generate-new-buffer-name " spolvero-app-test") spolvero-app-test--count)))

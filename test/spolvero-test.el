@@ -459,16 +459,22 @@ the others; a line of its own that has the id of one before it loses the id."
 
 (defun spolvero-test--gen-rows ()
   "A generator of (OLD NEW): two pages of rows alone, each row with its id.
-Some rows of OLD stay in NEW, in their order, and NEW may have rows of its own."
+Some rows of OLD stay in NEW, in their order, and NEW may have rows of its own.
+The rows called d, e and f are details, of the row above them."
   (let ((rows (lambda (ids)
                 (spolvero-page
-                 (seq-map (lambda (id) (spolvero-line (spolvero-role-row-line) (list id) nil nil))
+                 (seq-map (lambda (id)
+                            (spolvero-line (if (member id '("d" "e" "f"))
+                                               (spolvero-role-detail-line)
+                                             (spolvero-role-row-line))
+                                           (list id) nil nil))
                           ids)
                  nil))))
     (sinopia-gen-map
      (pcase-lambda (`(,ids ,mask ,more))
-       ;; Three rows at the least: of one alone, none is after it and none before.
-       (let ((olds (seq-uniq (append ids '("a" "b" "c")))))
+       ;; Three rows at the least: of one alone, none is after it and none before.  And a row
+       ;; first with a detail of its own, so that there is one that has a row above it.
+       (let ((olds (seq-uniq (append '("a" "d") ids '("b" "c")))))
          (list (funcall rows olds)
                (funcall rows (append (seq-filter #'identity
                                                  (seq-map-indexed
@@ -527,9 +533,23 @@ The pages are of `spolvero-test--gen-rows', more often than not; or of
                      ('nil (null ids))
                      (`(,rest) (and (member rest ids) t))))))))
 
+(defun spolvero-test--row-of (page id)
+  "The id of the row the line ID of PAGE is a detail of; or nil.
+A detail is of the nearest row above it.  It is said again here, in another
+way: the lines from ID up, to the first that is a row."
+  (let* ((lines (spolvero-page-lines page))
+         (above (reverse (seq-take-while (lambda (line) (not (equal (spolvero-line-id line) id)))
+                                         lines)))
+         (line (spolvero-page-line page id)))
+    (and line
+         (equal (nth 1 line) (spolvero-role-detail-line))
+         (spolvero-line-id
+          (seq-find (lambda (one) (equal (nth 1 one) (spolvero-role-row-line))) above)))))
+
 (defconst spolvero-test--rest-nearest
   (sinopia-law 'spolvero-page-rest-is-the-nearest-that-is-left
-               "If its line is gone the point rests on the nearest left after it, or else before it."
+               "If its line is gone the point rests on the nearest left after it, or else before it.
+But a detail whose row is left: on its row."
                (list (spolvero-test--gen-resting))
                (spolvero-test--resting
                 (lambda (old new id)
@@ -538,8 +558,11 @@ The pages are of `spolvero-test--gen-rows', more often than not; or of
                          (place (seq-position olds id))
                          (rest (car (spolvero-page-rest old new id)))
                          (to (and rest (seq-position olds rest)))
+                         (row (spolvero-test--row-of old id))
                          (left (lambda (ids) (seq-filter (lambda (id) (member id news)) ids))))
                     (cond ((or (member id news) (null place) (null rest)) t)
+                          ;; The detail of a row that is left.
+                          ((and row (member row news)) (equal rest row))
                           ;; After it: none between the two is left.
                           ((and to (> to place))
                            (null (funcall left (seq-subseq olds (1+ place) to))))
@@ -562,11 +585,39 @@ The pages are of `spolvero-test--gen-rows', more often than not; or of
                          (to (and rest (seq-position olds rest))))
                     (list (cond ((null rest) 'none)
                                 ((equal rest id) 'stays)
+                                ((equal rest (spolvero-test--row-of old id)) 'its-row)
                                 ((and place to (> to place)) 'after)
                                 ((and place to) 'before)
                                 (t 'new))))))))
     (seq-do (lambda (class) (should (<= 5 (alist-get class tally 0))))
-            '(none stays after before new))))
+            '(none stays its-row after before new))))
+
+(ert-deftest spolvero-page-rest-of-a-detail-is-its-row ()
+  "Examples: the details are of the row above them, and one that goes leaves the point on it."
+  (let* ((line (lambda (role id) (spolvero-line role (list id) nil nil)))
+         (row (lambda (id) (funcall line (spolvero-role-row-line) id)))
+         (detail (lambda (id) (funcall line (spolvero-role-detail-line) id)))
+         (old (spolvero-page (list (funcall row "a") (funcall detail "a/1") (funcall detail "a/2")
+                                   (funcall row "b"))
+                             nil)))
+    ;; The details close: not on the row after, which is nearer, but on their own.
+    (should (equal (spolvero-page-rest old (spolvero-page (list (funcall row "a") (funcall row "b")) nil)
+                                       "a/2")
+                   '("a")))
+    ;; One detail less: on the row, not on the detail that is left.
+    (should (equal (spolvero-page-rest
+                    old (spolvero-page (list (funcall row "a") (funcall detail "a/1") (funcall row "b"))
+                                       nil)
+                    "a/2")
+                   '("a")))
+    ;; The row went too: as for any line.
+    (should (equal (spolvero-page-rest old (spolvero-page (list (funcall row "b")) nil) "a/2")
+                   '("b")))
+    ;; A detail with no row above it is a line as any other.
+    (should (equal (spolvero-page-rest (spolvero-page (list (funcall detail "x") (funcall row "b")) nil)
+                                       (spolvero-page (list (funcall row "b")) nil)
+                                       "x")
+                   '("b")))))
 
 (ert-deftest spolvero-page-rest-examples ()
   "A line that goes leaves the point to the one after it; the last one, to the one before."
