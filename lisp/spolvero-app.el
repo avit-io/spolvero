@@ -12,8 +12,18 @@
 ;;   update : message, model -> Step    what a message makes of the model
 ;;   view   : model -> Page             what is seen of it
 ;;
+;; And a fourth, for an application that does not only answer keys: what it listens to.
+;;
+;;   subscriptions : model -> list of subscriptions
+;;
+;; A subscription is a source, a value that says what to listen to (the time, a hook of
+;; Emacs, a source of someone else), and who tells: a function from what was heard to a
+;; message.  Which sources are listened to is said by the model, as the page is: nothing is
+;; begun or ended by the application, and what is heard comes the one way anything comes.
+;;
 ;; A step is the model and what is left to do, the orders.  An order is a word for whoever
-;; looks, a line for the point to rest on, or a command to perform.  A command is a plan of Sinopia that ends with a message:
+;; looks, a line for the point to rest on, a command to perform, or one of the two that are of
+;; Emacs: a function to call for what it does, and one to call for the message it gives.  A command is a plan of Sinopia that ends with a message:
 ;; steps (`sinopia-steps') whose value is the message.  So what an application asks of the
 ;; world is a value, done later by one function, and what the world answers comes back the one
 ;; way anything comes: as a message.
@@ -57,7 +67,12 @@ performed.")
   (say (text spolvero-app--word))
   ;; The point is to rest on the line whose id is ID, once the page is written: for when the
   ;; application knows better than the page where one was looking.
-  (rest (id spolvero-app--word)))
+  (rest (id spolvero-app--word))
+  ;; What is of Emacs and no plan says, as showing a buffer: FUNCTION is called with no
+  ;; argument, in the buffer of the application, for what it does.
+  (do (function spolvero-app--command))
+  ;; What Emacs knows: FUNCTION is called the same, for the message it gives, which is sent.
+  (ask (function spolvero-app--command)))
 
 (defun spolvero-step (model &rest orders)
   "The step that leaves MODEL, with ORDERS to carry out: (step MODEL ORDERS)."
@@ -87,13 +102,19 @@ What is not a step is refused."
 
 ;;;; The application
 
-(cl-defstruct (spolvero-app (:constructor spolvero-app (&key init update view)) (:copier nil))
+(cl-defstruct (spolvero-app
+               (:constructor spolvero-app
+                             (&key init update view subscriptions &aux (listens subscriptions)))
+               (:copier nil))
   "An application, as a value.
 INIT is the step it starts with.  UPDATE takes a message and the model, and
-gives the step after.  VIEW takes the model and gives its page."
+gives the step after.  VIEW takes the model and gives its page.  SUBSCRIPTIONS,
+if given, takes the model and gives what the application listens to: see
+`spolvero-app-subscriptions'."
   (init nil :read-only t)
   (update nil :read-only t)
-  (view nil :read-only t))
+  (view nil :read-only t)
+  (listens nil :read-only t))
 
 (defun spolvero-app-take (app model message)
   "The step of APP that MESSAGE makes of MODEL.
@@ -130,6 +151,71 @@ A view that gives no page is refused: (wrong-type-argument spolvero-page IT)."
   (let ((page (funcall (spolvero-app-view app) model)))
     (spolvero-page-lines page)
     page))
+
+;;;; What is listened to
+
+(defconst spolvero-app--source
+  (sinopia-card-of 'spolvero-source
+                   (lambda (value)
+                     (and (proper-list-p value) (car value) (symbolp (car value))))
+                   (sinopia-gen-element '((every 1) (every 0.5) (hook window-setup-hook nil)
+                                          (hook window-setup-hook t) (bell "door"))))
+  "A source: a list of its tag, a symbol, and what it needs.
+Which tags there are is said where one listens: see `spolvero-shell-sources'.")
+
+(defun spolvero-every (seconds)
+  "The source that tells the time every SECONDS: (every SECONDS).
+What is heard is the time, as `float-time' gives it."
+  (list 'every seconds))
+
+(defun spolvero-hook (hook &optional here)
+  "The source that tells when HOOK, a symbol, has run: (hook HOOK HERE).
+With HERE it is the hook of the buffer of the application alone.  What is heard
+is the list of what the hook was run with, the last time: it is told soon after,
+and once, however many times the hook ran in between."
+  (list 'hook hook (and here t)))
+
+(defun spolvero-sub (source tell)
+  "A subscription: listen to SOURCE, and TELL what is heard: (sub SOURCE TELL).
+TELL takes what was heard and gives the message.  It is called when the source
+is heard, and is the place to read what Emacs knows then, so that the message
+has it and the update is a function of values."
+  (list 'sub source tell))
+
+(defconst spolvero-sub
+  (sinopia-data 'spolvero-sub
+                (list (list 'sub (list 'source spolvero-app--source)
+                            (list 'tell spolvero-app--command)))
+                (list #'spolvero-sub))
+  "The card of a subscription: a source, and the function that tells.")
+
+(defun spolvero-app-subscriptions (app model)
+  "What APP listens to when its model is MODEL: a list of subscriptions.
+Each source is there once: of two subscriptions to the same source the first
+holds.  An application that says nothing listens to nothing.  What is not a list
+of subscriptions is refused: (wrong-type-argument spolvero-subs IT)."
+  (let ((subs (and (spolvero-app-listens app) (funcall (spolvero-app-listens app) model))))
+    (if (and (proper-list-p subs) (seq-every-p (sinopia-card-pred spolvero-sub) subs))
+        (seq-uniq subs (lambda (one other) (equal (nth 1 one) (nth 1 other))))
+      (signal 'wrong-type-argument (list 'spolvero-subs subs)))))
+
+(defun spolvero-sub-changes (sources subs)
+  "From the SOURCES that are listened to, to the subscriptions SUBS: (END BEGIN).
+END are the sources no one of SUBS has: they are to be listened to no more.
+BEGIN are those of SUBS whose source is not among SOURCES: they are to begin.
+A source that is in both goes on, and who tells is who SUBS says."
+  (let ((wanted (seq-map #'cadr subs)))
+    (list (seq-remove (lambda (source) (member source wanted)) sources)
+          (seq-remove (lambda (sub) (member (nth 1 sub) sources)) subs))))
+
+(defun spolvero-app-hear (app model source heard)
+  "The message APP makes of HEARD, which SOURCE said, when its model is MODEL.
+It is a maybe: a list of the message, or nil if MODEL does not listen to
+SOURCE.  What was begun under a model before may still say something: what is
+made of it is said by the model of now."
+  (let ((sub (seq-find (lambda (sub) (equal (nth 1 sub) source))
+                       (spolvero-app-subscriptions app model))))
+    (and sub (list (funcall (nth 2 sub) heard)))))
 
 ;;;; A command
 

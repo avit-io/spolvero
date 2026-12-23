@@ -235,19 +235,30 @@ Leggi:
 ** =spolvero-app=: l'applicazione
 
 #+begin_example
-Order = (perform comando) | (say testo) | (rest id)
-Step  = (step modello (List Order))
-App   = init : Step, update : messaggio × modello → Step, view : modello → Page
+Order  = (perform comando) | (say testo) | (rest id)
+       | (do funzione) | (ask funzione)          ; i due che sono di Emacs
+Step   = (step modello (List Order))
+Source = (every secondi) | (hook simbolo qui) | (tag ciò-che-serve…)
+Sub    = (sub Source (sentito → messaggio))
+App    = init : Step, update : messaggio × modello → Step, view : modello → Page,
+         [subscriptions : modello → List Sub]
 
-spolvero-order-perform, -say, -rest         : i costruttori degli ordini
+spolvero-order-perform, -say, -rest, -do, -ask : i costruttori degli ordini
 spolvero-step        : modello × Order… → Step
 spolvero-step-model  : Step → modello            ; chi non è un passo è rifiutato
 spolvero-step-orders : Step → List Order
-spolvero-app         : &key init update view → App
+spolvero-app         : &key init update view subscriptions → App
 
 spolvero-app-take    : App × modello × messaggio → Step
 spolvero-app-run     : App × List messaggio × [Step] → Step
 spolvero-app-page    : App × modello → Page
+
+spolvero-every       : secondi → Source
+spolvero-hook        : simbolo × [qui] → Source
+spolvero-sub         : Source × (sentito → messaggio) → Sub
+spolvero-app-subscriptions : App × modello → List Sub      ; ogni sorgente una volta
+spolvero-sub-changes : List Source × List Sub → (finiscono cominciano)
+spolvero-app-hear    : App × modello × Source × sentito → Maybe messaggio
 
 spolvero-command-plan : comando × (messaggio → …) → piano di Sinopia
 #+end_example
@@ -256,6 +267,26 @@ Un /passo/ è il modello e ciò che resta da fare, gli /ordini/. Un ordine è
 una parola per chi guarda, una riga su cui il punto deve restare, o un
 /comando/ da eseguire. Un comando sono passi di Sinopia (=sinopia-steps=)
 il cui valore è un messaggio: un piano che finisce con un messaggio.
+
+Due ordini sono di Emacs. Un'applicazione in Emacs fa cose che nessun
+piano di Sinopia dice: mostrare un altro buffer, aprire un file. =(do f)=
+chiama =f= per ciò che fa. E legge cose che Emacs sa: =(ask f)= chiama
+=f= per il messaggio che dà, e lo manda. Sono valori come gli altri
+ordini: =update= non chiama niente.
+
+Ciò che un'applicazione /ascolta/ lo dice il modello, come la pagina. Una
+/sottoscrizione/ è una /sorgente/, un valore che dice che cosa ascoltare,
+e chi racconta: una funzione da ciò che si è sentito a un messaggio.
+L'applicazione non comincia e non finisce niente: dà la lista, e da un
+modello al successivo =spolvero-sub-changes= dice quali sorgenti
+finiscono e quali cominciano. Chi racconta è chiamato quando la sorgente
+si fa sentire, ed è il posto dove leggere ciò che Emacs sa in quel
+momento: il messaggio lo porta, e =update= resta una funzione di valori.
+
+Le sorgenti che ci sono: il tempo, =(every secondi)=, che fa sentire
+l'ora; e un hook, =(hook simbolo qui)=, che fa sentire ciò con cui è
+stato chiamato. Una sorgente è una lista con il suo nome: chi ne ha una
+sua la aggiunge dove si ascolta, nel guscio.
 
 Dove resta il punto lo dice la pagina, per gli id. =(rest id)= è per
 quando l'applicazione lo sa meglio: chi chiude una sezione da dentro
@@ -286,6 +317,13 @@ Leggi:
   messaggi dà lo stesso
 - un messaggio che fallisce lascia il modello e lo dice; i messaggi dopo
   di lui sono presi come se non fosse venuto
+- un'applicazione ascolta ciò che il suo modello dice, ogni sorgente una
+  volta: di due sottoscrizioni alla stessa, vale la prima
+- da ciò che si ascoltava a ciò che si deve: finiscono le sorgenti che
+  non ci sono più, cominciano le nuove, e quelle che restano vanno avanti;
+  se niente cambia, niente comincia e niente finisce
+- ciò che una sorgente dice è un messaggio se il modello la ascolta, e
+  niente se no
 - una =view= che non dà una pagina e un inizio che non è un passo sono
   rifiutati, come =car= rifiuta un numero
 
@@ -295,6 +333,9 @@ Leggi:
 spolvero-open        : nome × App → buffer        ; lo apre e lo mostra
 spolvero-shell-start : nome × App → buffer        ; lo avvia, senza mostrarlo
 spolvero-shell-send  : buffer × messaggio → effetto   ; l'unica porta
+spolvero-shell-hear  : buffer × Source × sentito → effetto   ; ciò che una sorgente dice, subito
+spolvero-shell-listening : buffer → List Source   ; ciò che sta ascoltando
+spolvero-shell-sources   : tag → (ciò-che-serve × senti → finisci)   ; come si comincia ad ascoltare
 spolvero-shell-key   : tasto → effetto            ; ciò che il tasto manda dov'è il punto
 spolvero-shell-press : comando: il tasto appena premuto
 spolvero-shell-model : buffer → modello
@@ -333,10 +374,29 @@ Un comando lo esegue =sinopia-effect-perform-later=: Emacs resta libero,
 e uccidere il buffer lo ferma. Ciò che il piano dice va nell'area di eco;
 una persona a cui chiede risponde nel minibuffer.
 
+Dopo ogni turno il guscio ascolta ciò che il modello dice: finisce le
+sorgenti che non ha più e comincia le nuove. Come si comincia ad
+ascoltare una sorgente è in =spolvero-shell-sources=, dal suo nome a una
+funzione che riceve ciò che le serve e =senti=, e dà la funzione che
+finisce. Chi ha una sorgente sua la aggiunge lì.
+
+Ciò che una sorgente dice non è raccontato quando lo dice: un hook gira
+nel mezzo di ciò che sta facendo qualcun altro, e scrivere una pagina lì
+dentro è scrivere mentre Emacs disegna. È raccontato /subito dopo/, una
+volta per sorgente, con ciò che ha detto per ultimo, e tutto in un turno:
+si scrive una pagina, per quanti abbiano parlato. Uccidere il buffer
+finisce ogni ascolto: non resta un timer, né una funzione in un hook.
+
+Un tasto del mouse è un tasto: una riga che ne ha uno si accende sotto il
+puntatore, e il clic è dov'è il puntatore, non dov'era il punto.
+
 Ciò che fallisce è detto, e niente si ferma. Un messaggio che fallisce lo
 dice il suo passo. Una =view= che segnala un errore o non dà una pagina è
 detta, e resta la pagina di prima: il modello è quello nuovo lo stesso. Un
-ordine che non si può eseguire è detto, e quelli dopo si eseguono.
+ordine che non si può eseguire è detto, e quelli dopo si eseguono. Una
+sorgente che nessuno conosce è detta, una volta, e le altre si ascoltano;
+chi racconta male è detto, e non manda niente; un modello che non sa dire
+che cosa ascolta è detto, e ciò che si ascoltava va avanti.
 
 Leggi (dell'effetto: aprono un buffer):
 
@@ -346,17 +406,22 @@ Leggi (dell'effetto: aprono un buffer):
   giusto
 - dopo ogni messaggio il punto è sulla riga che =spolvero-page-rest= dice,
   e alla sua colonna se la riga è fra quelle che l'edit tiene
+- dopo qualunque fila di messaggi il guscio ascolta le sorgenti del
+  modello, e nessun'altra; ucciso il buffer, nessuna: non resta un timer,
+  né una funzione in un hook
 - esempi: i toni, i ruoli e i tasti come sono dipinti; un tasto premuto
   passa dalle keymap di Emacs; il punto di un'altra finestra; un comando
   eseguito davvero, e fermato quando il buffer muore; un messaggio che
   arriva dentro un passo aspetta; una domanda a una persona; un messaggio
   che fallisce e quelli dietro di lui; una =view= che fallisce; un ordine
   che fallisce; una pagina di stato, con le sezioni, dove il punto resta
-  sul posto e va dove un ordine dice
+  sul posto e va dove un ordine dice; il tempo, con l'orologio vero; un
+  hook chiamato tre volte di fila, che è un messaggio solo; una sorgente
+  di qualcun altro; una lista che segue un mondo che non è suo
 
 * Il libro
 
-=libro/= è il libro: sei capitoli, uno per idea, con gli esempi valutati.
+=libro/= è il libro: sette capitoli, uno per idea, con gli esempi valutati.
 Le risposte sotto gli esempi le scrive =tools/libro.el=, che è quello di
 Sinopia, e un test controlla che siano ancora quelle. Il sito è il libro,
 una pagina a capitolo, come lo scrive Ocra. Questo file dice il disegno a
@@ -403,17 +468,28 @@ chi ci lavora; il libro lo dice a chi lo usa.
   un'uscita standard.
 - Una domanda a una persona si fa nel minibuffer mentre il passo è ancora
   in corso: la pagina che si vede è quella di prima.
-- Non c'è ancora niente da ascoltare: un timer o un processo propri
-  mandano i loro messaggi con =spolvero-shell-send=, a mano.
+- Di una sorgente si racconta l'ultima cosa che ha detto. Chi non deve
+  perderne nessuna, come le righe di un processo, non è una sorgente di
+  queste: manda i suoi messaggi con =spolvero-shell-send=.
+- Il tempo è quello dei timer di Emacs: non è puntuale, e se Emacs è
+  occupato salta dei colpi. Ciò che si sente è l'ora, non quanti colpi.
+- Un hook che gira spesso (=buffer-list-update-hook=) è un messaggio a
+  ogni comando. E se ciò che l'applicazione fa di quel messaggio fa girare
+  l'hook, non finisce: il guscio non se ne accorge.
+- Ciò che è di Emacs non ha un significato senza Emacs: di =(do f)= e
+  =(ask f)= una legge vede che ci sono, non che cosa fanno.
+- Il clic del mouse è provato per ciò che dipinge e per ciò che manda,
+  non con un mouse.
 - Un'applicazione non finisce con un valore, e non si apre da un piano.
 
 * Dopo
 
 Nell'ordine in cui serve.
 
-1. Ciò che si ascolta: le sottoscrizioni, come le dichiara il modello;
-   le sorgenti di Emacs, e il tempo.
+1. La lista di Ponteggio, scritta così: è l'applicazione per cui sono
+   fatti gli hook, i due ordini di Emacs e il mouse.
 2. Guardare e premere senza tastiera: ciò che si vede come dato, un tasto
    su una riga, una risposta. È ciò che Scalpello dà a un agente.
 3. Un'applicazione che finisce con un valore, aperta da un piano.
-4. Un Pong, per il tempo. La pagina di stato, per il punto, è nei test.
+4. Una sorgente che non perde niente: le righe che un processo scrive.
+5. Un Pong, per il tempo.

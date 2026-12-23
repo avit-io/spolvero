@@ -1,0 +1,265 @@
+#+title: Ascoltare
+#+nav: Ascoltare
+#+property: header-args:emacs-lisp :lexical yes
+
+#+begin_src emacs-lisp :results silent
+(require 'spolvero)
+#+end_src
+
+* Non solo tasti
+
+Fin qui un'applicazione risponde: a un tasto, o a ciò che lei stessa ha
+chiesto al mondo. Ma il tempo passa da solo, e le cose le cambiano anche
+gli altri.
+
+Ciò che un'applicazione /ascolta/ lo dice il modello, come la pagina. È
+la quarta cosa: =:subscriptions=, dal modello a una lista di
+/sottoscrizioni/. Una sottoscrizione è una /sorgente/, che dice che cosa
+ascoltare, e chi racconta: una funzione da ciò che si è sentito a un
+messaggio.
+
+* Il tempo
+
+Una pallina che va avanti e indietro su una riga di dieci posti. Il
+modello è dove sta, da che parte va, e se è ferma.
+
+#+begin_src emacs-lisp :results silent
+(defun pallina-update (msg modello)
+  "Il MODELLO della pallina, (POSTO VERSO FERMA), dopo MSG: un passo."
+  (pcase-let ((`(,posto ,verso ,ferma) modello))
+    (pcase msg
+      ('tic (let ((verso (cond ((= posto 9) -1) ((= posto 0) 1) (t verso))))
+              (spolvero-step (list (+ posto verso) verso ferma))))
+      ('pausa (spolvero-step (list posto verso (not ferma)))))))
+
+(defconst pallina
+  (spolvero-app
+   :init (spolvero-step '(0 1 nil))
+   :update #'pallina-update
+   :view (lambda (modello)
+           (let ((posto (car modello)))
+             (spolvero-page
+              (list (spolvero-line
+                     (spolvero-role-note-line) nil
+                     (list (spolvero-plain (concat (make-string posto ?·)
+                                                   "o"
+                                                   (make-string (- 9 posto) ?·))))
+                     nil))
+              (list (spolvero-action "SPC" "pausa" 'pausa)))))
+   ;; Finché non è ferma, ascolta il tempo: dieci volte al secondo.
+   :subscriptions (lambda (modello)
+                    (and (not (nth 2 modello))
+                         (list (spolvero-sub (spolvero-every 0.1)
+                                             (lambda (_) 'tic)))))))
+#+end_src
+
+Niente =run-at-time=, niente =cancel-timer=. Il modello dice «ascolto il
+tempo» o non lo dice, e basta:
+
+#+begin_src emacs-lisp :results value verbatim
+(list (seq-map #'cadr (spolvero-app-subscriptions pallina '(0 1 nil)))
+      (seq-map #'cadr (spolvero-app-subscriptions pallina '(0 1 t))))
+#+end_src
+
+#+RESULTS:
+: (((every 0.1)) nil)
+
+Che cosa l'applicazione fa di ciò che sente si dice senza orologio. Una
+sorgente che il modello ascolta dà un messaggio; una che non ascolta,
+niente:
+
+#+begin_src emacs-lisp :results value verbatim
+(list (spolvero-app-hear pallina '(0 1 nil) (spolvero-every 0.1) 12.5)
+      (spolvero-app-hear pallina '(0 1 t) (spolvero-every 0.1) 12.5))
+#+end_src
+
+#+RESULTS:
+: ((tic) nil)
+
+Chi racconta riceve ciò che la sorgente ha fatto sentire, qui l'ora, e
+ne fa il messaggio. La pallina non la usa; un orologio la mostrerebbe.
+
+* Nel buffer
+
+Il guscio, dopo ogni turno, ascolta ciò che il modello dice: comincia le
+sorgenti nuove e finisce quelle che non ci sono più. Qui i colpi li
+diamo a mano, con =spolvero-shell-hear=, perché un libro non ha un
+orologio da aspettare:
+
+#+begin_src emacs-lisp :results output
+(let* ((buffer (spolvero-shell-start " *pallina*" pallina))
+       (colpo (lambda ()
+                (spolvero-shell-hear buffer (spolvero-every 0.1) 0.0)))
+       (com-e (lambda ()
+                (format "%s  ascolta %S\n"
+                        (with-current-buffer buffer
+                          (buffer-substring-no-properties (point-min) (point-max)))
+                        (spolvero-shell-listening buffer)))))
+  (princ (funcall com-e))
+  (funcall colpo)
+  (funcall colpo)
+  (funcall colpo)
+  (princ (funcall com-e))
+  (with-current-buffer buffer (spolvero-shell-key "SPC"))
+  (funcall colpo)
+  (princ (funcall com-e))
+  (kill-buffer buffer))
+#+end_src
+
+#+RESULTS:
+: o·········  ascolta ((every 0.1))
+: ···o······  ascolta ((every 0.1))
+: ···o······  ascolta nil
+
+Con la pausa il modello non ascolta più: il timer è stato tolto, e un
+colpo che arrivasse lo stesso non direbbe niente. Uccidere il buffer
+finisce ogni ascolto.
+
+Da un modello al successivo, che cosa finisce e che cosa comincia è un
+valore:
+
+#+begin_src emacs-lisp :results value verbatim
+(pcase-let ((`(,finiscono ,cominciano)
+             (spolvero-sub-changes
+              (list (spolvero-every 0.1) (spolvero-every 60))
+              (list (spolvero-sub (spolvero-every 60) #'ignore)
+                    (spolvero-sub (spolvero-hook 'kill-emacs-hook) #'ignore)))))
+  (list finiscono (seq-map #'cadr cominciano)))
+#+end_src
+
+#+RESULTS:
+: (((every 0.1)) ((hook kill-emacs-hook nil)))
+
+* Un mondo che non è tuo
+
+Spesso ciò che si mostra lo cambia qualcun altro: i processi che girano,
+gli agenti al lavoro, i buffer aperti. Chi li cambia, in Emacs, di
+solito lo dice con un /hook/.
+
+#+begin_src emacs-lisp :results silent
+(defvar al-lavoro '(("anna" . "lavora") ("bruno" . "aspetta"))
+  "Chi è al lavoro, e come sta: lo sa qualcun altro.")
+
+(defvar al-lavoro-functions nil
+  "Un hook: chi cambia `al-lavoro' lo chiama.")
+
+(defun al-lavoro-letto ()
+  "Il messaggio che dice com'è il mondo adesso."
+  (list 'letto al-lavoro))
+
+(defconst seguo
+  (spolvero-app
+   ;; Comincia senza niente, e chiede a Emacs.
+   :init (spolvero-step nil (spolvero-order-ask #'al-lavoro-letto))
+   :update (lambda (msg righe)
+             (pcase msg
+               (`(letto ,mondo) (spolvero-step mondo))
+               ('rileggi
+                (spolvero-step righe (spolvero-order-ask #'al-lavoro-letto)))
+               (`(vai ,chi)
+                (spolvero-step
+                 righe
+                 (spolvero-order-do
+                  (lambda () (pop-to-buffer (get-buffer-create chi))))))))
+   :view (lambda (righe)
+           (spolvero-layout-page
+            (spolvero-layout
+             (list (spolvero-block-table
+                    nil
+                    (seq-map
+                     (pcase-lambda (`(,chi . ,come))
+                       (let ((vai (list 'vai chi)))
+                         (spolvero-entry
+                          (spolvero-item
+                           chi
+                           (list (spolvero-plain chi) (spolvero-plain come))
+                           (list (spolvero-action "RET" "vai" vai)
+                                 (spolvero-action "<mouse-2>" "vai" vai)))
+                          nil)))
+                     righe)
+                    nil))
+             (list (spolvero-action "g" "rileggi" 'rileggi)))))
+   :subscriptions (lambda (_)
+                    (list (spolvero-sub (spolvero-hook 'al-lavoro-functions)
+                                        (lambda (_) (al-lavoro-letto)))))))
+#+end_src
+
+Tre cose sono nuove.
+
+Chi racconta /legge il mondo/. È chiamato quando l'hook ha girato, ed è
+il posto giusto per leggere ciò che Emacs sa in quel momento: il
+messaggio lo porta con sé, e =:update= resta una funzione di valori.
+
+=(spolvero-order-ask f)= è un ordine: chiama =f= per il messaggio che
+dà, e lo manda. Serve a leggere quando nessuno ha chiamato l'hook:
+all'inizio, e con =g=.
+
+=(spolvero-order-do f)= è l'altro ordine che è di Emacs: chiama =f= per
+ciò che fa. Andare in un altro buffer non è cosa che un piano dica, ed è
+ciò che =RET= deve fare.
+
+#+begin_src emacs-lisp :results output
+(let ((buffer (spolvero-shell-start " *seguo*" seguo))
+      (testo (lambda (buffer)
+               (with-current-buffer buffer
+                 (buffer-substring-no-properties (point-min) (point-max))))))
+  (princ (funcall testo buffer))
+  ;; Il mondo cambia due volte, e chi lo cambia lo dice due volte.
+  (setq al-lavoro '(("bruno" . "lavora")))
+  (run-hooks 'al-lavoro-functions)
+  (setq al-lavoro '(("bruno" . "ha finito") ("carla" . "lavora")))
+  (run-hooks 'al-lavoro-functions)
+  (princ "\n-- dentro l'hook, niente è cambiato:\n")
+  (princ (funcall testo buffer))
+  (sleep-for 0.05)
+  (princ "\n-- subito dopo:\n")
+  (princ (funcall testo buffer))
+  (kill-buffer buffer))
+#+end_src
+
+#+RESULTS:
+: anna   lavora
+: bruno  aspetta
+: -- dentro l'hook, niente è cambiato:
+: anna   lavora
+: bruno  aspetta
+: -- subito dopo:
+: bruno  ha finito
+: carla  lavora
+
+Ciò che l'hook dice non è raccontato mentre gira: chi l'ha chiamato sta
+ancora facendo la sua cosa. È raccontato /subito dopo/, una volta sola
+per quante volte abbia girato, e si scrive una pagina, non due.
+
+* Un hook del buffer
+
+=(spolvero-hook 'window-buffer-change-functions t)= ascolta l'hook del
+buffer dell'applicazione, e non quello di tutti: qui, quando una
+finestra comincia a mostrarlo.
+
+* Una sorgente tua
+
+Una sorgente è una lista con il suo nome e ciò che le serve. Chi ne ha
+una sua dice come si comincia ad ascoltarla: una funzione che riceve ciò
+che serve e =senti=, e dà la funzione che finisce.
+
+#+begin_src emacs-lisp :eval no
+(push (cons 'campanello
+            (lambda (serve senti)
+              (let ((processo (ascolta-la-porta (car serve) senti)))
+                (lambda () (delete-process processo)))))
+      spolvero-shell-sources)
+
+;; e nel modello:
+(spolvero-sub '(campanello "ingresso") (lambda (chi) (list 'suona chi)))
+#+end_src
+
+Di una sorgente si racconta l'ultima cosa che ha detto. Chi non deve
+perderne nessuna, come le righe che un processo scrive, non è una
+sorgente: manda i suoi messaggi uno per uno, con =spolvero-shell-send=.
+
+* Il mouse
+
+Un tasto del mouse è un tasto come gli altri: =<mouse-2>= qui sopra. Una
+riga che ne ha uno si accende sotto il puntatore, e il clic vale dov'è
+il puntatore.

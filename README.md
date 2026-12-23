@@ -12,7 +12,7 @@ porta la pagina toccando solo ciò che è cambiato.
 È scritto in Emacs Lisp sopra [Sinopia](https://github.com/avit-io/sinopia), e le sue leggi
 sono test.
 
-**Il libro:** <https://avit-io.github.io/spolvero/> (in `libro/`, `make site`): sei capitoli
+**Il libro:** <https://avit-io.github.io/spolvero/> (in `libro/`, `make site`): sette capitoli
 brevi, con gli esempi valutati.
 
 ```elisp
@@ -90,6 +90,17 @@ larghezze delle colonne le fa Spolvero, da ciò che arriva.
   nil))
 ```
 
+**Ciò che ascolta lo dice il modello.** Come la pagina: una lista di sottoscrizioni, ciascuna
+una sorgente e chi racconta. Spolvero comincia ad ascoltare ciò che è nuovo e smette ciò che
+non c'è più.
+
+```elisp
+:subscriptions (lambda (modello)
+                 (list (spolvero-sub (spolvero-hook 'ponteggio-state-functions)
+                                     (lambda (_) (list 'letti (leggi-i-garzoni))))
+                       (spolvero-sub (spolvero-every 1) (lambda (ora) (list 'ora ora)))))
+```
+
 **Un file solo tocca Emacs.** È il guscio, `spolvero-shell`: dà il buffer, scrive la pagina,
 fa di un tasto il messaggio che la pagina dice, esegue i comandi. Il resto sono funzioni su
 valori.
@@ -98,8 +109,9 @@ valori.
 
 C'è ciò che serve per scrivere un'applicazione: il modello, i messaggi, i comandi, la pagina,
 i tasti, il punto, e i componenti con cui comporla (tabelle con le loro colonne, sezioni che si
-aprono e si chiudono). Ciò che fallisce è detto, e non ferma niente. Non c'è ancora ciò che si
-ascolta: il tempo, un processo che parla. Il disegno, con le firme, le leggi e i limiti, è in
+aprono e si chiudono), e ciò che ascolta: il tempo, un hook di Emacs, una sorgente tua. Ciò che
+fallisce è detto, e non ferma niente. Non c'è ancora una sorgente che non perda niente, come le
+righe che un processo scrive. Il disegno, con le firme, le leggi e i limiti, è in
 [docs/design.org](docs/design.org).
 
 La forma e le parole della pagina sono quelle di

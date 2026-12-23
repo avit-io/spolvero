@@ -17,9 +17,10 @@ da fare, gli /ordini/. Un ordine è un valore.
 #+RESULTS:
 : (step 3 ((say "fatto")))
 
-Gli ordini sono tre: dire una parola (=say=), dire su quale riga deve
-restare il cursore (=rest=, nel capitolo sui componenti), ed eseguire un
-/comando/ (=perform=).
+Gli ordini sono pochi: dire una parola (=say=), dire su quale riga deve
+restare il cursore (=rest=, nel capitolo sui componenti), eseguire un
+/comando/ (=perform=), e i due che sono di Emacs (=do= e =ask=, nel
+capitolo sull'ascoltare).
 
 * Un comando finisce con un messaggio
 
