@@ -226,5 +226,86 @@
                          (spolvero-shell-send (current-buffer) (list 'go id))
                          (equal (lucido-ids (lucido-here)) (list id)))))))))
 
+;;;; What goes wrong, or comes at an odd moment
+
+(defun spolvero-on-lucido-test--numbers (view &rest more)
+  "An application whose model is the number of the last message, shown by VIEW.
+MORE is of the application: its subscriptions."
+  (apply #'spolvero-app :init (spolvero-step 0)
+         :update (lambda (message _) (if (functionp message) (spolvero-step 0 (spolvero-order-do message)
+                                                                            (spolvero-order-say "after"))
+                                       (spolvero-step message)))
+         :view view more))
+
+(defun spolvero-on-lucido-test--saying (what)
+  "Call WHAT as for a person who looks for no error; give what was said, in order.
+An error that gets out is there too: (signaled CONDITION)."
+  (setq spolvero-on-lucido-test--said nil)
+  (let ((debug-on-error nil))
+    (cl-letf (((symbol-function 'message)
+               (lambda (format &rest arguments)
+                 (setq spolvero-on-lucido-test--said
+                       (cons (apply #'format format arguments) spolvero-on-lucido-test--said)))))
+      (condition-case condition
+          (funcall what)
+        (error (setq spolvero-on-lucido-test--said
+                     (cons (list 'signaled condition) spolvero-on-lucido-test--said))))))
+  (reverse spolvero-on-lucido-test--said))
+
+(ert-deftest spolvero-on-lucido-a-view-that-cannot-be-painted-is-said ()
+  "An example: a key badly written is known when it is painted.  It is said, and nothing stops."
+  (spolvero-on-lucido-test--with
+   (spolvero-on-lucido-test--numbers
+    (lambda (n) (lucido-line :on (lucido-on (if (= n 1) "Enter" "RET") "go" 'go) (format "n %d" n))))
+   (lambda ()
+     (pcase (spolvero-on-lucido-test--saying (lambda () (spolvero-shell-send (current-buffer) 1)))
+       (`(,(and (pred stringp) said)) (should (string-prefix-p "The page failed: \"Enter\"" said)))
+       (said (ert-fail (list "What was said" said))))
+     (should (equal (spolvero-on-lucido-test--text) "n 0\n"))
+     (should (equal (spolvero-shell-model (current-buffer)) 1))
+     (spolvero-shell-send (current-buffer) 2)
+     (should (equal (spolvero-on-lucido-test--text) "n 2\n")))))
+
+(ert-deftest spolvero-on-lucido-one-that-kills-its-buffer-is-over ()
+  "An example: an order kills the buffer of its application.  Nothing is said, or left elsewhere."
+  (let ((other (generate-new-buffer " another"))
+        (buffer (spolvero-shell-start (generate-new-buffer-name " spolvero-on-lucido-test")
+                                      (spolvero-on-lucido-test--numbers
+                                       (lambda (n) (lucido-line (format "%d" n)))))))
+    (unwind-protect
+        (save-window-excursion
+          (switch-to-buffer other)
+          (switch-to-buffer buffer)
+          (should (equal (spolvero-on-lucido-test--saying
+                          (lambda () (spolvero-shell-send buffer (lambda () (kill-buffer buffer)))))
+                         nil))
+          (should-not (buffer-live-p buffer))
+          (should-not (seq-some (lambda (buffer) (local-variable-p 'spolvero-shell--taking buffer))
+                                (seq-remove (lambda (buffer)
+                                              (with-current-buffer buffer
+                                                (derived-mode-p 'spolvero-shell-mode)))
+                                            (buffer-list)))))
+      (kill-buffer other)
+      (when (buffer-live-p buffer) (kill-buffer buffer)))))
+
+(sinopia-law-ert
+ (sinopia-law 'spolvero-on-lucido-what-comes-as-one-begins-to-listen-is-taken
+              "What a source sends as soon as it is listened to is taken in, in order, and shown."
+              (list (sinopia-gen-list (sinopia-gen-nat)))
+              (lambda (numbers)
+                (let ((spolvero-shell-sources
+                       (cons (cons 'eager (lambda (_ _)
+                                            (let ((buffer (current-buffer)))
+                                              (seq-do (lambda (n) (spolvero-shell-send buffer n)) numbers))
+                                            #'ignore))
+                             spolvero-shell-sources)))
+                  (spolvero-on-lucido-test--with
+                   (spolvero-on-lucido-test--numbers
+                    (lambda (n) (lucido-line (format "%d" n)))
+                    :subscriptions (lambda (_) (list (spolvero-sub '(eager) #'identity))))
+                   (lambda ()
+                     (equal (spolvero-on-lucido-test--text)
+                            (format "%d\n" (or (car (last numbers)) 0)))))))))
+
 (provide 'spolvero-on-lucido-test)
 ;;; spolvero-on-lucido-test.el ends here

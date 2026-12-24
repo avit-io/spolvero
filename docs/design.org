@@ -367,7 +367,11 @@ C'è una porta sola. Un tasto, la fine di un comando, chiunque abbia un
 messaggio suo (un timer, il filtro di un processo) lo manda con
 =spolvero-shell-send=. Un messaggio che arriva mentre se ne sta prendendo
 un altro aspetta il suo turno. Quando non ne restano, la pagina è
-descritta una volta, e scritta.
+descritta una volta, e scritta. Ciò che arriva mentre si scrive, o da una
+sorgente appena la si ascolta, è preso subito dopo.
+
+Un ordine può uccidere il buffer dell'applicazione: allora è finita, e gli
+ordini dopo di lui non si eseguono.
 
 Scrivere è: l'edit dalla pagina che c'è a quella nuova, applicato; poi
 ogni punto, quello del buffer e quello di ogni finestra che lo mostra,
@@ -415,7 +419,8 @@ puntatore, e il clic è dov'è il puntatore, non dov'era il punto.
 
 Ciò che fallisce è detto, e niente si ferma. Un messaggio che fallisce lo
 dice il suo passo. Una =view= che segnala un errore o non dà una pagina è
-detta, e resta la pagina di prima: il modello è quello nuovo lo stesso. Un
+detta, e resta la pagina di prima: il modello è quello nuovo lo stesso. Lo
+stesso una pagina che non si può dipingere, come per un tasto scritto male. Un
 ordine che non si può eseguire è detto, e quelli dopo si eseguono; lo
 stesso uno che la persona lascia con =C-g=. Una
 sorgente che nessuno conosce è detta, una volta, e le altre si ascoltano;

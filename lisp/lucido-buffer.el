@@ -79,18 +79,26 @@ is in it: two texts with the same keys have keymaps that are `equal'."
             handlers)
     map))
 
+(defun lucido--wider (text folds)
+  "TEXT, spaces, drawn wider by as many columns as FOLDS folds are drawn in.
+It is the first of them that is: the text is as it was."
+  (concat (propertize (substring text 0 1)
+                      'display `(space :width ,(1+ (* folds lucido-indent))))
+          (substring text 1)))
+
 (defun lucido-paint (laid faces)
   "The line LAID as it is written in a buffer: a string with no newline.
 Each piece has the path of its node, as the property `lucido-path', and the
 handlers that hold on it, as `lucido-on', with a keymap of their keys; the
 faces of its classes, by the alist FACES; and, if the line is under a fold, how
-far in it is drawn.  A piece of class `button' is a button of Emacs."
+far in it is drawn.  A piece of class `button' is a button of Emacs, and spaces
+that are to be drawn wider are."
   (let ((prefix (make-string (* (lucido-laid-depth laid) lucido-indent) ?\s)))
     (mapconcat
-     (pcase-lambda (`(,text ,classes ,path ,keys))
+     (pcase-lambda (`(,text ,classes ,path ,keys . ,wider))
        (let ((face (lucido--face classes faces))
              (button (and (memq 'button classes) t)))
-         (apply #'propertize text
+         (apply #'propertize (if wider (lucido--wider text (car wider)) text)
                 (append (list 'lucido-path path)
                         (and keys (list 'lucido-on keys 'keymap (lucido--keymap keys button)))
                         (and face (list 'face face))
@@ -235,12 +243,11 @@ no line."
 (defun lucido--header-line (lucido)
   "What the header line of a buffer that shows LUCIDO is; nil if it names nothing.
 The names of its columns, where the rows are, and after what Emacs puts before
-the text of a window."
+the text of a window.  To Emacs a % there says something else, if there are not
+two."
   (let ((names (lucido-header lucido)))
     (and names
-         (list "" 'header-line-indent
-               (concat (make-string (* (lucido-laid-depth names) lucido-indent) ?\s)
-                       (lucido-laid-text names))))))
+         (list "" 'header-line-indent (string-replace "%" "%%" (lucido-laid-seen names))))))
 
 (defun lucido-show (buffer lucido)
   "Make BUFFER show LUCIDO, and give BUFFER.
@@ -280,7 +287,7 @@ in no mode made of it."
             lucido--tick (buffer-chars-modified-tick)
             lucido--looking (lucido-kept lines lucido--looking))
       (setq header-line-format (lucido--header-line lucido))
-      (let ((starts (lucido--starts painted (point-min))))
+      (let ((starts (lucido--starts painted (save-restriction (widen) (point-min)))))
         (seq-mapn
          (lambda (holder was)
            (pcase was
@@ -291,8 +298,8 @@ in no mode made of it."
                   ;; On the line it was on, as far into it as it was; on another, at its
                   ;; beginning.
                   (let ((there (+ (aref starts rest)
-                                  (if (equal (lucido-laid-path (nth rest lines))
-                                             (lucido-laid-path (nth place olds)))
+                                  (if (equal (lucido-laid-of (nth rest lines))
+                                             (lucido-laid-of (nth place olds)))
                                       (min column (length (nth rest painted)))
                                     0))))
                     (unless (= there (lucido--point holder))
@@ -304,16 +311,18 @@ in no mode made of it."
 (defun lucido-goto-id (id)
   "Put point on the first line of the node of this buffer whose id is ID.
 The point of the buffer, and that of the window one is in if it shows this
-buffer.  It gives whether such a node is there."
+buffer.  If a closed fold hides that line it is on the head of the fold: who
+closed it did not ask to see it.  It gives whether such a node is there."
   (let ((place (seq-position lucido--lines id
                              (lambda (laid id)
-                               (equal (car (last (lucido-ids (lucido-laid-path laid)))) id)))))
+                               (member id (lucido-ids (lucido-laid-path laid)))))))
     (when place
       (let ((there (aref (lucido--starts lucido--painted (save-restriction (widen) (point-min)))
                          place)))
         (goto-char there)
         (when (eq (window-buffer (selected-window)) (current-buffer))
-          (set-window-point (selected-window) there))))
+          (set-window-point (selected-window) there)))
+      (lucido--hide))
     (and place t)))
 
 ;;;; The mode

@@ -70,6 +70,13 @@ Each is asked by place, round and round: a space, a row of any space, its detail
                        garzoni))))))
       sections))))
 
+(defun lucido-test--gen-list ()
+  "A generator of lists of Ponteggio, each with something of the whole one gone."
+  (let ((mask (sinopia-gen-list (sinopia-gen-element '(t t t nil)))))
+    (sinopia-gen-map (lambda (masks)
+                       (lucido-test--list (apply #'lucido-test--some lucido-test--sections masks)))
+                     (sinopia-gen-tuple (list mask mask mask)))))
+
 (defun lucido-test--status ()
   "A status as Magit shows one: what changed, file by file, and the last commits."
   (lucido-stack

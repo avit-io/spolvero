@@ -125,6 +125,10 @@ Una colonna è larga quanto la sua cella più larga, o il suo nome, entro
 ciò che dichiara. Contano anche le righe sotto una piega chiusa: sono nel
 testo.
 
+Le celle sono allineate nel testo, e anche a vista: una riga meno in fondo
+delle altre è rientrata di meno, e lo spazio dopo la sua prima cella si vede
+più largo di quanto è (=display=, con =space=).
+
 Ogni riga scritta dice di quale nodo è, quanto è in fondo, sotto quali
 pieghe sta, e se è la testa di una piega che ha qualcosa sotto. Da questo
 chi la mostra sa quanto rientrarla e quando nasconderla.
@@ -151,10 +155,14 @@ tratto ciò che la tabella qui sopra dice.
   (=lucido-send-function=): il guscio di Spolvero, che lo porta
   all'applicazione.
 - Mostrato un altro lucido, chi era su una riga che c'è ancora è su quella,
-  alla sua colonna. Se la riga è sparita resta nella piega in cui era: sulla
-  riga più vicina, o sulla testa (=lucido-rest=).
+  alla sua colonna. Una riga è la stessa se il suo nodo ha lo stesso =id=,
+  anche se prima era una riga e ora è una piega. Se la riga è sparita resta
+  nella piega in cui era: sulla riga più vicina, o sulla testa
+  (=lucido-rest=).
 - Ciò che una persona ha scelto per una piega che non c'è più è
-  dimenticato.
+  dimenticato. Una piega che per un momento non ha niente sotto c'è ancora.
+- =lucido-goto-id= va sulla prima riga di un nodo. Se una piega chiusa la
+  nasconde, va sulla testa di quella, e non la apre.
 - Se qualcun altro ha scritto nel buffer, o chiedi con =g=, il testo si
   scrive intero. Con =g= ogni punto resta dov'era; se ha scritto un altro,
   dov'era non si sa più.
@@ -196,17 +204,24 @@ qui.
 
 * Le leggi
 
-| Legge                                        | Che cosa dice                                                        |
-|----------------------------------------------+----------------------------------------------------------------------|
-| =lucido-closing-hides-the-body-and-no-more=  | chiusa una piega, non si vedono le righe del suo corpo, e solo quelle |
-| =lucido-every-line-is-of-a-node=             | ogni riga, e ogni suo pezzo, è di un nodo del lucido                 |
-| =lucido-rows-are-in-columns=                 | due righe di una tabella hanno le celle alle stesse colonne          |
-| =lucido-looking-at-nothing-changes-nothing=  | la scelta per una piega che non c'è non cambia niente                |
-| =lucido-rest-is-on-what-is-left=             | si resta sulla propria riga se c'è; se no su una che c'è             |
-| =lucido-buffer-has-the-text=                 | mostrato un lucido e poi un altro, nel buffer c'è il testo dell'ultimo |
-| =lucido-buffer-hides-what-is-not-shown=      | una riga non si vede se e solo se è sotto una piega chiusa           |
-| =lucido-buffer-says-where-each-line-is=      | all'inizio di ogni riga si è sul suo nodo                            |
-| =lucido-buffer-written-again-moves-no-one=   | con =g= il testo è ridipinto, e ogni punto è dov'era                 |
+| Legge                                            | Che cosa dice                                                          |
+|--------------------------------------------------+------------------------------------------------------------------------|
+| =lucido-closing-hides-the-body-and-no-more=      | chiusa una piega, non si vedono le righe del suo corpo, e solo quelle  |
+| =lucido-every-line-is-of-a-node=                 | ogni riga, e ogni suo pezzo, è di un nodo del lucido                   |
+| =lucido-rows-are-in-columns=                     | due righe di una tabella hanno le celle alle stesse colonne            |
+| =lucido-looking-at-nothing-changes-nothing=      | la scelta per una piega che non c'è non cambia niente                  |
+| =lucido-columns-are-seen-in-line=                | le celle di una colonna si vedono allineate, a qualunque profondità    |
+| =lucido-rest-is-on-what-is-left=                 | si resta sulla propria riga se c'è; se no su una che c'è               |
+| =lucido-rest-is-by-the-id-whatever-it-is-of=     | una riga che diventa una piega, con lo stesso id, è ancora la stessa   |
+| =lucido-a-choice-lasts-as-long-as-its-fold=      | la scelta per una piega dura quanto la piega, anche vuota              |
+| =lucido-buffer-has-the-text=                     | mostrato un lucido e poi un altro, nel buffer c'è il testo dell'ultimo |
+| =lucido-buffer-hides-what-is-not-shown=          | una riga non si vede se e solo se è sotto una piega chiusa             |
+| =lucido-buffer-says-where-each-line-is=          | all'inizio di ogni riga si è sul suo nodo                              |
+| =lucido-buffer-draws-what-is-seen=               | ciò che Emacs ha da disegnare è ciò che dice =lucido-seen=             |
+| =lucido-buffer-names-are-read-as-they-are=       | i nomi delle colonne si leggono come li dice la view                   |
+| =lucido-buffer-goes-to-the-first-line-of-a-node= | per =id= si va sulla prima riga del nodo, o dove la si vedrebbe        |
+| =lucido-buffer-narrowed-one-stays-on-one-s-line= | anche in un buffer ristretto si resta sulla propria riga               |
+| =lucido-buffer-written-again-moves-no-one=       | con =g= il testo è ridipinto, e ogni punto è dov'era                   |
 
 Un test dice quali casi i generatori danno.
 

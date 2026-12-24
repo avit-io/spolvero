@@ -237,24 +237,36 @@ points are that of the buffer and that of every window that shows it."
   "Hand BUFFER things to take in, in order.
 Each of MAKE-STEPS makes a step of the model of then.  What comes while
 something is being taken in waits its turn.  When nothing is left the page is
-described once, and written, and what the model listens to is listened to."
+described once, and written, and what the model listens to is listened to; what
+came in the meantime is taken in then.  If an order kills BUFFER all is over."
   (when (buffer-live-p buffer)
     (with-current-buffer buffer
       (setq spolvero-shell--waiting (append spolvero-shell--waiting make-steps))
       (unless spolvero-shell--taking
         (setq spolvero-shell--taking t)
         (unwind-protect
-            (progn
-              (while spolvero-shell--waiting
-                (let ((step (funcall (car spolvero-shell--waiting) spolvero-shell--model)))
-                  (setq spolvero-shell--waiting (cdr spolvero-shell--waiting)
-                        spolvero-shell--model (spolvero-step-model step))
-                  (seq-do (lambda (order) (spolvero-shell--carry-out buffer order))
-                          (spolvero-step-orders step))))
-              (spolvero-shell--describe)
-              (spolvero-shell--listen))
-          (setq spolvero-shell--taking nil
-                spolvero-shell--waiting nil))))))
+            (spolvero-shell--take-in buffer)
+          (when (buffer-live-p buffer)
+            (with-current-buffer buffer
+              (setq spolvero-shell--taking nil
+                    spolvero-shell--waiting nil))))))))
+
+(defun spolvero-shell--take-in (buffer)
+  "Take in what waits in BUFFER, the current one; then show it, and listen.
+And again if something came as it was shown, or as one began to listen."
+  (while (and (buffer-live-p buffer) spolvero-shell--waiting)
+    (let ((step (funcall (car spolvero-shell--waiting) spolvero-shell--model)))
+      (setq spolvero-shell--waiting (cdr spolvero-shell--waiting)
+            spolvero-shell--model (spolvero-step-model step))
+      ;; When its buffer is killed Emacs is in another: nothing of this one is there to do.
+      (seq-do (lambda (order)
+                (when (buffer-live-p buffer) (spolvero-shell--carry-out buffer order)))
+              (spolvero-step-orders step))))
+  (when (buffer-live-p buffer)
+    (spolvero-shell--describe)
+    (spolvero-shell--listen)
+    (when (and (buffer-live-p buffer) spolvero-shell--waiting)
+      (spolvero-shell--take-in buffer))))
 
 (defun spolvero-shell--show (lucido)
   "Make this buffer show LUCIDO, which the view of its application gave.
@@ -262,8 +274,8 @@ How it is shown is Lucido's (`lucido-show'): here the keys of its nodes are
 given the door, and an order that said where to rest is carried out."
   (let ((buffer (current-buffer)))
     (setq-local lucido-send-function (lambda (message) (spolvero-shell-send buffer message))))
-  (setq spolvero-shell--page nil)
   (lucido-show (current-buffer) lucido)
+  (setq spolvero-shell--page nil)
   (let ((id spolvero-shell--resting))
     (setq spolvero-shell--resting nil)
     (when id (lucido-goto-id id))))
@@ -271,14 +283,13 @@ given the door, and an order that said where to rest is carried out."
 (defun spolvero-shell--describe ()
   "Show what the application of this buffer shows of its model.
 A lucido, or for now a page of before.  A view that signals an error, or gives
-what is neither, is said, and what was shown stays: the model is the new one
-all the same."
-  (pcase (condition-case-unless-debug condition
-             (list (spolvero-app-page spolvero-shell--app spolvero-shell--model))
-           (error (message "The page failed: %s" (error-message-string condition))
-                  nil))
-    (`(,(and page `(page . ,_))) (spolvero-shell--write page))
-    (`(,lucido) (spolvero-shell--show lucido))))
+what is neither, or what cannot be painted, is said, and what was shown stays:
+the model is the new one all the same."
+  (condition-case-unless-debug condition
+      (pcase (spolvero-app-page spolvero-shell--app spolvero-shell--model)
+        ((and page `(page . ,_)) (spolvero-shell--write page))
+        (lucido (spolvero-shell--show lucido)))
+    (error (message "The page failed: %s" (error-message-string condition)))))
 
 (defun spolvero-shell-send (buffer message)
   "Bring MESSAGE to the application of BUFFER.
