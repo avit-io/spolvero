@@ -323,6 +323,59 @@ What is of the row itself is what fills; what is of a node in it is a cell."
               ((null news) (null rest))
               (t (and rest (nth rest news) t))))))
    (sinopia-law
+    'lucido-rest-is-by-the-id-whatever-it-is-of
+    "One is on the line of the same id also if it was a line and is a fold now, or the other way."
+    (list (sinopia-gen-list (sinopia-gen-tuple (list (sinopia-gen-element '(t nil))
+                                                     (sinopia-gen-element '(t nil)))))
+          (sinopia-gen-nat))
+    (lambda (folds n)
+      (or (null folds)
+          (let* ((page (lambda (fold-p)
+                         (lucido-render
+                          (lucido-stack
+                           (seq-map-indexed
+                            (lambda (one id)
+                              (if (funcall fold-p one)
+                                  (lucido-fold :id id (lucido-line "what") (lucido-line "under"))
+                                (lucido-line :id id "what")))
+                            folds)))))
+                 (olds (funcall page #'car))
+                 (news (funcall page #'cadr))
+                 (id (% n (length folds)))
+                 (place (seq-position olds (list id)
+                                      (lambda (laid ids) (equal (lucido-ids (lucido-laid-path laid)) ids))))
+                 (rest (nth (lucido-rest olds news place) news)))
+            (and (equal (lucido-ids (lucido-laid-path rest)) (list id))
+                 (equal (lucido-laid-text rest) "what"))))))
+   (sinopia-law
+    'lucido-columns-are-seen-in-line
+    "The cells of a column are seen one under the other, however many folds each row is under, and its name."
+    (list (sinopia-gen-list (sinopia-gen-tuple (list (sinopia-gen-element '(0 0 1 2))
+                                                     (sinopia-gen-string "ab漢")))))
+    (lambda (rows)
+      (let ((seen (lucido-seen
+                   (lucido-table
+                    :columns '("name" "@")
+                    (seq-map (pcase-lambda (`(,deep ,text))
+                               (named-let within ((deep deep) (row (lucido-row text "@")))
+                                 (if (= deep 0) row
+                                   (within (1- deep) (lucido-fold (lucido-line "head") row)))))
+                             rows)))))
+        (= 1 (length (seq-uniq (seq-map (lambda (line) (string-width (car (split-string line "@"))))
+                                        (seq-filter (lambda (line) (string-search "@" line))
+                                                    (split-string seen "\n")))))))))
+   (sinopia-law
+    'lucido-a-choice-lasts-as-long-as-its-fold
+    "What a person chose for a fold is kept while the fold is there, also with nothing under it, and no longer."
+    (list (lucido-test--gen-list) (lucido-test--gen-list) (sinopia-gen-nat) (sinopia-gen-element '(t nil)))
+    (lambda (one other n open)
+      (let ((folds (lucido-test--folds one nil)))
+        (or (null folds)
+            (let* ((path (nth (% n (length folds)) folds))
+                   (choice (list (cons path open))))
+              (equal (lucido-kept (lucido-render other) choice)
+                     (and (member path (lucido-test--folds other nil)) choice)))))))
+   (sinopia-law
     'lucido-looking-at-nothing-changes-nothing
     "What a person chose for a fold that is not there changes no line."
     (list (lucido-test--gen 2) (sinopia-gen-element '(t nil)))

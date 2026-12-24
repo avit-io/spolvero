@@ -322,6 +322,37 @@ Limiti: se ha scritto davvero un altro, il punto va ancora in cima. E la
 finestra può scorrere: il punto è sulla sua riga, la riga può non essere alla
 stessa altezza (provato).
 
+** Le colonne si allineano a vista con =display= (2026-12-24)
+
+Una riga di tabella sotto una piega è rientrata, e le sue celle si vedevano
+più a destra di quelle della riga sopra. Ora lo spazio dopo la prima cella
+delle righe meno in fondo ha =(space :width N)=, e si vede più largo.
+
+Perché: il testo resta funzione del solo lucido, allineato anche lui.
+
+Scartato: più spazi nel testo. Il testo dipenderebbe da =lucido-indent=, che
+è di come si vede. Scartato: =:align-to=, che conta dal bordo della finestra,
+e va corretto quando ci sono i numeri di riga.
+
+Provato: in un terminale, anche con =display-line-numbers-mode=. Non provato:
+in una finestra grafica.
+
+** La stessa riga la dice l'=id=, non il nodo (2026-12-24)
+
+Una riga che diventa una piega, o il contrario, con lo stesso =id=, è la
+stessa: chi era lì ci resta.
+
+Perché: è la regola che c'era già, « lo stesso id, la stessa riga ». Il
+percorso della testa di una piega è uno più lungo, e non era la stessa.
+
+** Andare su un nodo nascosto porta sulla testa (2026-12-24)
+
+Un ordine =rest= su una riga dentro una piega chiusa porta sulla testa della
+piega.
+
+Scartato: aprirla, come fa =C-s=. Chi cerca vuole vedere; qui a chiuderla è
+stata una persona, e un ordine per aprire non c'è ancora.
+
 ** Chi ascolta lo dice il buffer (2026-12-23)
 
 Un tasto di un nodo manda il suo messaggio a =lucido-send-function=. Se non
@@ -400,6 +431,17 @@ la regola di uno che fallisce.
 Con =debug-on-quit= non è preso, come un errore con =debug-on-error=. Un
 =C-g= mentre gira un =update= o una =view= ferma ancora tutto: lì serve a
 uscire da ciò che non finisce.
+
+** Chi uccide il suo buffer ha finito (2026-12-24)
+
+Se un ordine uccide il buffer dell'applicazione, gli ordini dopo non si
+eseguono, e niente è scritto.
+
+Perché: prima il guscio andava avanti nel buffer in cui Emacs si trovava, e
+diceva errori di una pagina che non c'era.
+
+Scartato: eseguire almeno le parole (=say=). Quali ordini si possono fare
+senza un buffer sarebbe una regola in più da sapere.
 
 * Le prove
 

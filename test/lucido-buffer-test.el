@@ -286,6 +286,39 @@ A line is not seen if the newline it begins after is not."
 
 ;;;; The laws
 
+(defun lucido-buffer-test--trimmed (text)
+  "The lines of TEXT with no space at their end, and without those that are empty then."
+  (seq-remove #'string-empty-p (seq-map #'string-trim-right (split-string text "\n"))))
+
+(defun lucido-buffer-test--drawn ()
+  "What Emacs draws of this buffer, by what it is given: how far in, spaces, what is hidden."
+  (mapconcat
+   (lambda (position)
+     (let ((hides (seq-some (lambda (overlay) (and (overlay-get overlay 'lucido) (overlay-start overlay)))
+                            (overlays-at position))))
+       (cond ((eql hides position) lucido-closed-mark)
+             (hides "")
+             (t (concat (and (or (= position (point-min)) (eq (char-before position) ?\n))
+                             (get-text-property position 'line-prefix))
+                        (pcase (get-text-property position 'display)
+                          (`(space :width ,width) (make-string width ?\s))
+                          (_ (string (char-after position)))))))))
+   (number-sequence (point-min) (1- (point-max))) ""))
+
+(defun lucido-buffer-test--header-drawn ()
+  "The names Emacs draws in the header line of this buffer; in batch it draws none.
+A % is for Emacs, and says something else, but if there are two."
+  (replace-regexp-in-string "%." (lambda (two) (if (equal two "%%") "%" ""))
+                            (string-trim (nth 2 header-line-format)) t t))
+
+(defun lucido-buffer-test--first-of (id)
+  "The place of the first line of the node of this buffer whose id is ID."
+  (seq-position lucido--lines id (lambda (laid id) (member id (lucido-ids (lucido-laid-path laid))))))
+
+(defun lucido-buffer-test--place ()
+  "On which line point is, from 0."
+  (1- (line-number-at-pos (point) t)))
+
 (defun lucido-buffer-test--seen-position (n)
   "A position of this buffer that is seen, the one N says: also the end of the text."
   (let ((seen (seq-filter (lambda (position)
@@ -361,6 +394,82 @@ And the text as it was painted, though someone took its looks away."
                         (prog1 (lucido-test--under-p (lucido-here) (lucido-laid-path laid))
                           (forward-line 1)))
                       (lucido-render lucido))))))
+   (sinopia-law
+    'lucido-buffer-draws-what-is-seen
+    "What Emacs is given to draw is what `lucido-seen' says one sees, line by line."
+    (list (sinopia-gen-one-of (list (lucido-test--gen 2) (lucido-test--gen-list))))
+    (lambda (lucido)
+      (lucido-buffer-test--with
+       lucido
+       (lambda ()
+         (equal (lucido-buffer-test--trimmed (lucido-buffer-test--drawn))
+                (lucido-buffer-test--trimmed
+                 (string-join (nthcdr (if (lucido-header lucido) 1 0)
+                                      (split-string (lucido-seen lucido) "\n"))
+                              "\n")))))))
+   (sinopia-law
+    'lucido-buffer-names-are-read-as-they-are
+    "The names of the columns are read above as the view says them, whatever is in them."
+    (list (sinopia-gen-list (sinopia-gen-element '("Garzone" "100%" "% done" "5%d" "In breve"))))
+    (lambda (names)
+      (or (null names)
+          (lucido-buffer-test--with
+           (lucido-table :columns names (lucido-row "a" "b"))
+           (lambda () (equal (split-string (lucido-buffer-test--header-drawn) "  +") names))))))
+   (sinopia-law
+    'lucido-buffer-goes-to-the-first-line-of-a-node
+    "Sent to a node by its id one is on its first line; if a closed fold hides it, on the head of that fold."
+    (list (lucido-test--gen-list) (sinopia-gen-nat))
+    (lambda (list n)
+      (let* ((page (lucido-stack (lucido-line "top")
+                                 (lucido-stack :id 'group (lucido-line :id 7 "seven") (lucido-line "last"))
+                                 list))
+             (ids '(group 7 "/work/api/" "1" "2" "/work/web/" "3"))
+             (id (nth (% n (length ids)) ids)))
+        (lucido-buffer-test--with
+         page
+         (lambda ()
+           ;; A space is closed, if it is there and has something under it.
+           (when (> n 6)
+             (lucido-goto-id "/work/api/")
+             (condition-case nil (lucido-toggle) (user-error nil)))
+           (goto-char (point-min))
+           (let ((first (lucido-buffer-test--first-of id))
+                 (there (lucido-goto-id id)))
+             (if (null first)
+                 (and (not there) (= (point) (point-min)))
+               (let* ((laid (nth first lucido--lines))
+                      (on (nth (lucido-buffer-test--place) lucido--lines)))
+                 (and there
+                      (not (invisible-p (point)))
+                      (if (lucido-shown-p laid (lucido-looking (current-buffer)))
+                          (eq on laid)
+                        (and (assoc (car (lucido-laid-head on)) (lucido-laid-under laid)) t)))))))))))
+   (sinopia-law
+    'lucido-buffer-narrowed-one-stays-on-one-s-line
+    "Narrowed to a line that stays, shown another lucido one is still on it."
+    (list (lucido-test--gen-list) (lucido-test--gen-list) (sinopia-gen-nat))
+    (lambda (one other n)
+      (lucido-buffer-test--with
+       one
+       (lambda ()
+         (let* ((shown (seq-filter (lambda (place) (lucido-shown-p (nth place lucido--lines) nil))
+                                   (number-sequence 0 (1- (length lucido--lines)))))
+                (stays (seq-filter
+                        (lambda (place)
+                          (seq-some (lambda (laid)
+                                      (and (lucido-shown-p laid nil)
+                                           (equal (lucido-laid-path laid)
+                                                  (lucido-laid-path (nth place lucido--lines)))))
+                                    (lucido-render other)))
+                        shown)))
+           (or (null stays)
+               (let ((path (lucido-laid-path (nth (nth (% n (length stays)) stays) lucido--lines))))
+                 (goto-char (point-min))
+                 (forward-line (nth (% n (length stays)) stays))
+                 (narrow-to-region (pos-bol) (1+ (pos-eol)))
+                 (lucido-show (current-buffer) other)
+                 (equal (lucido-laid-path (nth (lucido-buffer-test--place) lucido--lines)) path))))))))
    (sinopia-law
     'lucido-buffer-written-again-moves-no-one
     "Written again because one asked, with g, the text is as it was painted and each point where it was, in two windows."
