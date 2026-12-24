@@ -12,6 +12,7 @@
 ;;; Code:
 
 (require 'ert)
+(require 'cl-lib)
 (require 'seq)
 (require 'subr-x)
 (require 'sinopia-law)
@@ -27,6 +28,12 @@
                       (append rows (list (cons id text))))))
     (`(drop ,id) (spolvero-step (seq-remove (lambda (row) (equal (car row) id)) rows)))
     (`(go ,id) (spolvero-step rows (spolvero-order-rest id)))
+    ;; Three orders: the second is left by the person, as with C-g at a question it asks.
+    (`(leave ,id) (apply #'spolvero-step (append (seq-remove (lambda (row) (equal (car row) id)) rows)
+                                                 (list (cons id "left")))
+                         (list (spolvero-order-say "before")
+                               (spolvero-order-do (lambda () (signal 'quit nil)))
+                               (spolvero-order-say "after"))))
     (`(heard ,what) (spolvero-step (append rows (list (cons "heard" (format "heard %s" what))))))))
 
 (defun spolvero-on-lucido-test--view (rows)
@@ -54,7 +61,8 @@
     (unwind-protect
         (save-window-excursion
           (switch-to-buffer buffer)
-          (let ((inhibit-message t))
+          ;; ERT looks for what is left with C-g too, and then no one takes it.
+          (let ((inhibit-message t) (debug-on-quit nil))
             (funcall then)))
       (kill-buffer buffer))))
 
@@ -162,7 +170,8 @@
                              (sinopia-gen-map (lambda (id) (list 'drop id))
                                               (sinopia-gen-element '("a" "b" "c" "d")))
                              (sinopia-gen-map (lambda (id) (list 'go id))
-                                              (sinopia-gen-element '("a" "c" "z")))))))
+                                              (sinopia-gen-element '("a" "c" "z")))
+                             (sinopia-gen-element '((leave "e")))))))
                (lambda (messages)
                  (spolvero-on-lucido-test--with
                   spolvero-on-lucido-test--rows
@@ -175,6 +184,47 @@
                               (spolvero-app-run spolvero-on-lucido-test--rows messages))))))))))
 
 (sinopia-law-ert spolvero-on-lucido-test--faithful)
+
+(defvar spolvero-on-lucido-test--said nil "What was said in a test, the last first.")
+
+(ert-deftest spolvero-on-lucido-an-order-that-is-left-leaves-the-others ()
+  "An example: C-g in an order leaves that one alone; it is said, and nothing gets out."
+  (spolvero-on-lucido-test--with
+   spolvero-on-lucido-test--rows
+   (lambda ()
+     (setq spolvero-on-lucido-test--said nil)
+     (should (cl-letf (((symbol-function 'message)
+                        (lambda (format &rest arguments)
+                          (setq spolvero-on-lucido-test--said
+                                (cons (apply #'format format arguments)
+                                      spolvero-on-lucido-test--said)))))
+               (condition-case nil
+                   (progn (spolvero-shell-send (current-buffer) '(leave "e")) t)
+                 (quit nil))))
+     (should (equal (reverse spolvero-on-lucido-test--said) '("before" "Quit" "after")))
+     (should (equal (spolvero-on-lucido-test--text) "Rows (4)\none\ntwo\nthree\nleft\n")))))
+
+(defun spolvero-on-lucido-test--gen-id ()
+  "A generator of ids, any value of who writes the view: texts, symbols, numbers, lists."
+  (sinopia-gen-one-of (list (sinopia-gen-string "ab") (sinopia-gen-nat)
+                            (sinopia-gen-element '(unstaged recent :key ("a" . 1) (file "b") [1 2])))))
+
+(sinopia-law-ert
+ (sinopia-law 'spolvero-on-lucido-rests-on-any-id
+              "An order rests on the line of the id it says, whatever value the id is."
+              (list (sinopia-gen-list (spolvero-on-lucido-test--gen-id)) (sinopia-gen-nat))
+              (lambda (ids n)
+                (or (null ids)
+                    (let* ((ids (seq-uniq ids))
+                           (id (nth (% n (length ids)) ids)))
+                      (spolvero-on-lucido-test--with
+                       (spolvero-app :init (spolvero-step (seq-map (lambda (id) (cons id "a row")) ids))
+                                     :update #'spolvero-on-lucido-test--update
+                                     :view #'spolvero-on-lucido-test--view)
+                       (lambda ()
+                         (goto-char (point-min))
+                         (spolvero-shell-send (current-buffer) (list 'go id))
+                         (equal (lucido-ids (lucido-here)) (list id)))))))))
 
 (provide 'spolvero-on-lucido-test)
 ;;; spolvero-on-lucido-test.el ends here

@@ -310,6 +310,18 @@ nome più lungo, la colonna si stringe, tutte le righe cambiano, e il punto
 finisce all'inizio del blocco riscritto. Scartato: la riga dopo in tutta la
 pagina, che per l'ultimo garzone è il titolo del cantiere seguente.
 
+** =g= ridipinge, e lascia ognuno dov'era (2026-12-24)
+
+=g= scrive il testo intero come se non si sapesse com'era dipinto. Il testo
+è ancora quello lasciato, e perciò dove sta ogni punto si sa.
+
+Perché: prima si fingeva che il testo fosse di un altro, e di un testo di un
+altro non si sa niente: il punto andava in cima, in ogni finestra.
+
+Limiti: se ha scritto davvero un altro, il punto va ancora in cima. E la
+finestra può scorrere: il punto è sulla sua riga, la riga può non essere alla
+stessa altezza (provato).
+
 ** Chi ascolta lo dice il buffer (2026-12-23)
 
 Un tasto di un nodo manda il suo messaggio a =lucido-send-function=. Se non
@@ -364,6 +376,30 @@ Limite: un =id= vale tra fratelli, non in tutta la pagina. Di due nodi con
 lo stesso =id= in posti diversi vale il primo. Un ordine che dica il
 percorso intero, e quelli per aprire e chiudere una piega, non ci sono
 ancora.
+
+** Un ordine =rest= prende un =id= qualunque (2026-12-24)
+
+=(rest ID)= prende ogni valore che non è =nil=. Prima voleva una stringa, e
+con un simbolo o un numero falliva tutto il messaggio: anche il modello
+restava quello di prima.
+
+Perché: l'=id= di un nodo è un valore qualunque, e l'ordine parla di
+quello. La stringa era rimasta dalle pagine.
+
+** =C-g= in un ordine lascia quell'ordine solo (2026-12-24)
+
+Se una persona esce con =C-g= da un ordine, è detto («Quit»), gli ordini
+dopo si eseguono, e la pagina si scrive.
+
+Perché: il modello è già quello nuovo. Fermandosi lì, il buffer mostrava
+quello vecchio, e i messaggi che aspettavano erano persi.
+
+Scartato: lasciare anche gli ordini dopo. Un ordine non sa degli altri, ed è
+la regola di uno che fallisce.
+
+Con =debug-on-quit= non è preso, come un errore con =debug-on-error=. Un
+=C-g= mentre gira un =update= o una =view= ferma ancora tutto: lì serve a
+uscire da ciò che non finisce.
 
 * Le prove
 
