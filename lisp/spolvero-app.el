@@ -61,6 +61,11 @@ performed.")
   (sinopia-card-of 'spolvero-word #'stringp (sinopia-gen-string))
   "A word for whoever looks: a text.")
 
+(defconst spolvero-app--id
+  (sinopia-card-of 'spolvero-id (lambda (value) (and value t))
+                   (sinopia-gen-element '("a" unstaged 3 ("a" . 1))))
+  "The id of a node, or of a line of a page: any value but nil, which is none.")
+
 (sinopia-defdata spolvero-order
   ;; STEPS are steps of Sinopia that give a message: it is sent when they end.
   (perform (steps spolvero-app--command))
@@ -68,7 +73,7 @@ performed.")
   (say (text spolvero-app--word))
   ;; The point is to rest on the line whose id is ID, once the page is written: for when the
   ;; application knows better than the page where one was looking.
-  (rest (id spolvero-app--word))
+  (rest (id spolvero-app--id))
   ;; What is of Emacs and no plan says, as showing a buffer: FUNCTION is called with no
   ;; argument, in the buffer of the application, for what it does.
   (do (function spolvero-app--command))

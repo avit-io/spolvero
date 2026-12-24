@@ -286,6 +286,35 @@ A line is not seen if the newline it begins after is not."
 
 ;;;; The laws
 
+(defun lucido-buffer-test--seen-position (n)
+  "A position of this buffer that is seen, the one N says: also the end of the text."
+  (let ((seen (seq-filter (lambda (position)
+                            ;; Where a closed body ends one is on its head: Lucido says so.
+                            (not (seq-some (lambda (overlay)
+                                             (and (overlay-get overlay 'lucido)
+                                                  (< (overlay-start overlay) position)
+                                                  (<= position (overlay-end overlay))))
+                                           (overlays-in (point-min) (point-max)))))
+                          (number-sequence (point-min) (point-max)))))
+    (nth (% n (length seen)) seen)))
+
+(defun lucido-buffer-test--again-moves-no-one-p (lucido one other)
+  "Whether g leaves two windows that show LUCIDO at the positions ONE and OTHER say.
+And the text as it was painted, though someone took its looks away."
+  (lucido-buffer-test--with
+   lucido
+   (lambda ()
+     (let ((here (lucido-buffer-test--seen-position one))
+           (there (lucido-buffer-test--seen-position other))
+           (window (split-window))
+           (text (buffer-string)))
+       (goto-char here)
+       (set-window-point window there)
+       (with-silent-modifications (set-text-properties (point-min) (point-max) nil))
+       (revert-buffer)
+       (and (equal-including-properties (buffer-string) text)
+            (equal (list (point) (window-point window)) (list here there)))))))
+
 (defconst lucido-buffer-test-laws
   (list
    (sinopia-law
@@ -331,7 +360,12 @@ A line is not seen if the newline it begins after is not."
          (seq-every-p (lambda (laid)
                         (prog1 (lucido-test--under-p (lucido-here) (lucido-laid-path laid))
                           (forward-line 1)))
-                      (lucido-render lucido)))))))
+                      (lucido-render lucido))))))
+   (sinopia-law
+    'lucido-buffer-written-again-moves-no-one
+    "Written again because one asked, with g, the text is as it was painted and each point where it was, in two windows."
+    (list (lucido-test--gen 2) (sinopia-gen-nat) (sinopia-gen-nat))
+    #'lucido-buffer-test--again-moves-no-one-p))
   "The laws of a lucido in a buffer.")
 
 (seq-do #'sinopia-law-ert lucido-buffer-test-laws)

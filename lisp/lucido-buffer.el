@@ -224,11 +224,13 @@ seen."
 ;;;; Writing
 
 (defun lucido--where (position)
-  "On which line POSITION is, and how far into it: (PLACE COLUMN), or nil.
-PLACE is counted from 0.  It is nil after the last line."
+  "On which line POSITION is, and how far into it: (PLACE COLUMN), or `end'.
+PLACE is counted from 0.  It is `end' after the last line, and nil if there was
+no line."
   (let ((place (1- (line-number-at-pos position t))))
-    (and (nth place lucido--lines)
-         (list place (- position (save-excursion (goto-char position) (pos-bol)))))))
+    (cond ((nth place lucido--lines)
+           (list place (- position (save-excursion (goto-char position) (pos-bol)))))
+          (lucido--lines 'end))))
 
 (defun lucido--header-line (lucido)
   "What the header line of a buffer that shows LUCIDO is; nil if it names nothing.
@@ -246,16 +248,17 @@ If its text is the one that was left, only the lines that changed are written;
 if someone else wrote in it, or the way it is painted changed, it is written
 whole.  A point that was on a line that is still there, of the buffer or of a
 window, is on it, as far into it as it was; one whose line is gone is where
-`lucido-rest' says.  What was closed is closed still.  BUFFER is put in
-`lucido-mode' if it is in no mode made of it."
+`lucido-rest' says.  Only if someone else wrote is it not known where the points
+were.  What was closed is closed still.  BUFFER is put in `lucido-mode' if it is
+in no mode made of it."
   (with-current-buffer buffer
     (unless (derived-mode-p 'lucido-mode) (lucido-mode))
     (let* ((lines (lucido-render lucido))
            (style (list lucido-faces lucido-indent))
            (painted (seq-map (lambda (laid) (lucido-paint laid lucido-faces)) lines))
-           (ours (and lucido--tick
-                      (eql lucido--tick (buffer-chars-modified-tick))
-                      (equal lucido--style style)))
+           ;; The text says where the points are if it is the one that was left, however it
+           ;; was painted; only what changed is written if it was painted this way too.
+           (ours (and lucido--tick (eql lucido--tick (buffer-chars-modified-tick))))
            (olds lucido--lines)
            (holders (lucido--holders))
            (were (seq-map (lambda (holder) (and ours (lucido--where (lucido--point holder))))
@@ -265,7 +268,7 @@ window, is on it, as far into it as it was; one whose line is gone is where
         (let ((inhibit-read-only t))
           ;; The last line has its newline: the text is the lines and, after them, nothing.
           (sinopia-edit-apply
-           (if ours
+           (if (and ours (equal lucido--style style))
                (spolvero-lines-edit (append lucido--painted '("")) (append painted '(""))
                                     (point-min))
              (sinopia-edit (point-min) (point-max)
@@ -281,6 +284,7 @@ window, is on it, as far into it as it was; one whose line is gone is where
         (seq-mapn
          (lambda (holder was)
            (pcase was
+             ('end (lucido--go holder (aref starts (length lines))))
              (`(,place ,column)
               (let ((rest (lucido-rest olds lines place)))
                 (when rest
@@ -322,7 +326,9 @@ buffer.  It gives whether such a node is there."
   "Write whole the lucido this buffer shows: someone asked, with g.
 For `revert-buffer-function'."
   (when lucido--lucido
-    (setq lucido--tick nil)
+    ;; As if it was painted in no known way: what someone did to its looks is written over, and
+    ;; where the points are is known all the same.
+    (setq lucido--style nil)
     (lucido-show (current-buffer) lucido--lucido)))
 
 (defvar-keymap lucido-mode-map

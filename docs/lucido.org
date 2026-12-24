@@ -156,7 +156,8 @@ tratto ciò che la tabella qui sopra dice.
 - Ciò che una persona ha scelto per una piega che non c'è più è
   dimenticato.
 - Se qualcun altro ha scritto nel buffer, o chiedi con =g=, il testo si
-  scrive intero.
+  scrive intero. Con =g= ogni punto resta dov'era; se ha scritto un altro,
+  dov'era non si sa più.
 
 * Lo stato del guardare
 
@@ -205,6 +206,7 @@ qui.
 | =lucido-buffer-has-the-text=                 | mostrato un lucido e poi un altro, nel buffer c'è il testo dell'ultimo |
 | =lucido-buffer-hides-what-is-not-shown=      | una riga non si vede se e solo se è sotto una piega chiusa           |
 | =lucido-buffer-says-where-each-line-is=      | all'inizio di ogni riga si è sul suo nodo                            |
+| =lucido-buffer-written-again-moves-no-one=   | con =g= il testo è ridipinto, e ogni punto è dov'era                 |
 
 Un test dice quali casi i generatori danno.
 

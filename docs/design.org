@@ -304,6 +304,8 @@ Dove resta il punto lo dice la pagina, per gli id. =(rest id)= è per
 quando l'applicazione lo sa meglio: chi chiude una sezione da dentro
 guardava quella sezione, e la pagina direbbe la riga dopo. È la seconda
 voce che il dominio ha sul punto, dopo gli id, e non ce n'è una terza.
+L'id è un valore qualunque, come quello di un nodo; non =nil=, che è non
+averne.
 
 =spolvero-app-run= dice che cosa un'applicazione fa di una fila di
 messaggi, senza buffer e senza mondo: il modello che resta, e gli ordini
@@ -336,6 +338,7 @@ Leggi:
   se niente cambia, niente comincia e niente finisce
 - ciò che una sorgente dice è un messaggio se il modello la ascolta, e
   niente se no
+- un ordine =rest= porta sulla riga con quell'id, qualunque valore sia
 - una =view= che non dà un lucido né una pagina e un inizio che non è un passo sono
   rifiutati, come =car= rifiuta un numero
 
@@ -413,7 +416,8 @@ puntatore, e il clic è dov'è il puntatore, non dov'era il punto.
 Ciò che fallisce è detto, e niente si ferma. Un messaggio che fallisce lo
 dice il suo passo. Una =view= che segnala un errore o non dà una pagina è
 detta, e resta la pagina di prima: il modello è quello nuovo lo stesso. Un
-ordine che non si può eseguire è detto, e quelli dopo si eseguono. Una
+ordine che non si può eseguire è detto, e quelli dopo si eseguono; lo
+stesso uno che la persona lascia con =C-g=. Una
 sorgente che nessuno conosce è detta, una volta, e le altre si ascoltano;
 chi racconta male è detto, e non manda niente; un modello che non sa dire
 che cosa ascolta è detto, e ciò che si ascoltava va avanti.

@@ -295,7 +295,8 @@ done."
 It is a command to perform, a word to say, a line for the point to rest on,
 which waits for the page to be written, or a function of Emacs to call: for
 what it does, or for the message it gives.  One that cannot be carried out is
-said, and does not stop those after it."
+said, and does not stop those after it; nor does one the person leaves, with
+C-g."
   (condition-case-unless-debug condition
       (sinopia-case spolvero-order order
                     (lambda (steps) (spolvero-shell--perform buffer steps))
@@ -306,6 +307,8 @@ said, and does not stop those after it."
                     (lambda (function)
                       (spolvero-shell-send buffer
                                            (with-current-buffer buffer (funcall function)))))
+    ;; C-g is no error: it leaves this order, and the page is still to be written.
+    (quit (message "Quit"))
     (error (message "An order failed: %s" (error-message-string condition)))))
 
 (defun spolvero-shell--perform (buffer steps)
